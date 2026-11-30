@@ -215,6 +215,15 @@ async def main():
         r=await pg.evaluate("""(()=>{const R=_repoCfg();return{inv:(inv['PARACETAMOL 500 MG COMPRIMIDO']||[]).length,bod:R.bodega['IBUPROFENO 400 MG COMPRIMIDO'][0].stock,
           sapu:R.sapuStock['INSULINA CRISTALINA 100 UI/ML SOLUCIÓN INYECTABLE'][0].stock,fecha:R.sapuStockFecha,st:[...document.querySelectorAll('.pkb-st')].map(e=>e.textContent.slice(0,2))}})()""")
         ok(r['inv']==2 and r['bod']==300 and r['sapu']==1 and r['fecha']=='2026-11-01' and r['st']==['✓ ','✓ '],f'Paquete de bodegas: carga Botiquín, Bodega central y SAPU de una vez ({r})')
+        # Inventario valorizado: stock de las tres bodegas × valor unitario
+        r=await pg.evaluate("""(()=>{costoMap['IBUPROFENO 400 MG COMPRIMIDO']=10;costoMap['INSULINA CRISTALINA 100 UI/ML SOLUCIÓN INYECTABLE']=1000;vistaGastoIVA='bruto';
+          switchMode('analisis');anSwitch('gasto');verInventarioValorizado();const D=_ivDatos();const o=D.arts.find(x=>x.art==='IBUPROFENO 400 MG COMPRIMIDO');
+          const s=D.arts.find(x=>x.art==='INSULINA CRISTALINA 100 UI/ML SOLUCIÓN INYECTABLE');
+          return{bod:o.uds.bodega,valIbu:Math.round(o.total*o.costo),sapu:s.uds.sapu,cos:s.costo,
+            txt:document.getElementById('gasto-extra-content').innerText.includes('INVENTARIO')||document.getElementById('gasto-extra-content').innerText.includes('VALOR TOTAL'),
+            ivaCon:(vistaGastoIVA='con_iva',Math.round(ajustarValorIVA(costoDe('IBUPROFENO 400 MG COMPRIMIDO'),'IBUPROFENO 400 MG COMPRIMIDO')*100)/100)}})()""")
+        await pg.evaluate("vistaGastoIVA='bruto'")
+        ok(r['bod']==300 and r['sapu']==1 and r['cos']==1000 and r['txt'] and r['ivaCon']==11.9 and r['valIbu']>=3000,f'Inventario valorizado: suma bodegas y valoriza bruto/con IVA ({r})')
         # Anexo «Pedido del jueves»: encabezados solo con el día de la semana y FERIADO
         pg2,errs2=await nueva(b)
         await pg2.evaluate("switchMode('sapu')")

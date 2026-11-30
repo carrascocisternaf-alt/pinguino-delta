@@ -1406,6 +1406,7 @@ function visSwitchSubTab(sub){
         </label>
       </div>
       <button onclick="verMatrizRiesgo()" style="padding:9px 14px;white-space:nowrap;border:1.5px solid #EB5A5E;border-radius:var(--r);background:#FDEDEE;color:#7B0000;cursor:pointer;font-family:DM Sans,sans-serif;font-size:12.5px;font-weight:600">🎯 Matriz de riesgo</button>
+      <button onclick="verInventarioValorizado()" style="padding:9px 14px;white-space:nowrap;border:1.5px solid var(--teal);border-radius:var(--r);background:#E9F5F4;color:var(--navy);cursor:pointer;font-family:DM Sans,sans-serif;font-size:12.5px;font-weight:600">📦 Inventario valorizado</button>
       <button onclick="verValorizacionMerma()" style="padding:9px 14px;white-space:nowrap;border:1.5px solid #8D6E3A;border-radius:var(--r);background:#FBF3E7;color:#6B5228;cursor:pointer;font-family:DM Sans,sans-serif;font-size:12.5px;font-weight:600">🗑 Valorizar merma</button>
       <button onclick="generarResumenEjecutivo()" style="padding:9px 14px;white-space:nowrap;border:1.5px solid var(--navy);border-radius:var(--r);background:#EEF2F8;color:var(--navy);cursor:pointer;font-family:DM Sans,sans-serif;font-size:12.5px;font-weight:600">📄 Resumen ejecutivo</button>
     </div>
@@ -2832,6 +2833,7 @@ function visSwitchSubTab(sub){
               <li>📊 <strong>Diferencias de inventario:</strong> carga el resultado de un conteo físico (Artículo + diferencia +/-) y lo valoriza.</li>
               <li>📊 <strong>ABC/Pareto:</strong> clasifica los artículos en A, B y C según su gasto (ver «Análisis avanzado — conceptos clave», más abajo).</li>
               <li>🎯 <strong>Matriz de riesgo:</strong> cruza tu ABC con el estado de Rotación.</li>
+              <li>📦 <strong>Inventario valorizado:</strong> stock por lote de botiquín, bodega central y SAPU × valor unitario; total bruto/con IVA, por etiqueta y grupo, lo que vence en 3/6/12 meses y exportación a Excel.</li>
               <li>🗑 <strong>Valorizar merma:</strong> cruza la merma proyectada por Rotación con el valor unitario.</li>
               <li>📄 <strong>Resumen ejecutivo:</strong> una página imprimible con los KPI principales.</li>
             </ul>
@@ -11367,6 +11369,175 @@ function setVistaGastoIVAExtra(v){
   if(typeof pdbSet==='function')pdbSet('vistaGastoIVA',v);
   if(_gastoExtraUltimaVista==='merma')verValorizacionMerma();
   else if(_gastoExtraUltimaVista==='matriz')verMatrizRiesgo();
+  else if(_gastoExtraUltimaVista==='invval')verInventarioValorizado();
+}
+/* ══ INVENTARIO VALORIZADO (a pedido de Felipe, nov-2026) ══
+   Cruza el stock por lote de las tres bodegas con el 💲 Valor unitario:
+   · Botiquín: Toma de inventario (Arsenal + Artículos fuera del arsenal;
+     si un artículo está en ambos, cuenta una sola vez, la del Arsenal).
+   · Bodega central y SAPU: lo cargado en Urgencia (SAPU) → Reposición.
+   Muestra total bruto/con IVA, por bodega, por etiqueta y grupo, lo que
+   vence en 3/6/12 meses y los artículos con stock sin costo cargado
+   (para que el total no quede subestimado sin aviso). */
+let _ivFiltro={q:'',tag:'todos',grupo:'',bod:'todas'};
+let _ivUltimo=null;
+function _ivEsc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function _ivDatos(){
+  const R=(typeof _repoCfg==='function')?_repoCfg():{};
+  const hoy=new Date();hoy.setHours(0,0,0,0);
+  const kHoy=hoy.getFullYear()*12+hoy.getMonth()+1;
+  const fuentes=[
+    {id:'botiquin',nom:'Botiquín',map:(()=>{const m={};Object.keys(inv||{}).forEach(a=>{if((inv[a]||[]).length)m[a]=inv[a];});
+      Object.keys(typeof lInv!=='undefined'&&lInv||{}).forEach(a=>{if(!m[a]&&(lInv[a]||[]).length)m[a]=lInv[a];});return m;})()},
+    {id:'bodega',nom:'Bodega central',map:R.bodega||{}},
+    {id:'sapu',nom:'SAPU',map:R.sapuStock||{}}
+  ];
+  let sapuSet=new Set();try{sapuSet=new Set(sapuItems().map(x=>normArt(x.nombre)));}catch(e){}
+  const grpDe={};Object.entries(gruposGasto||{}).forEach(([g,arr])=>(arr||[]).forEach(a=>{(grpDe[a]=grpDe[a]||[]).push(g);}));
+  const arts={},lotes=[];
+  fuentes.forEach(F=>{
+    Object.entries(F.map||{}).forEach(([a,ls])=>{
+      (ls||[]).forEach(l=>{
+        const q=+l.stock||0;if(q<=0)return;
+        const v=_repoFinVenc(l.venc);const sinV=v.getFullYear()>=9999;
+        const kV=sinV?Infinity:v.getFullYear()*12+v.getMonth()+1;
+        const meses=sinV?Infinity:kV-kHoy; // 0 = vence este mes; <0 vencido
+        const o=arts[a]||(arts[a]={art:a,uds:{botiquin:0,bodega:0,sapu:0},venc:{v:0,m3:0,m6:0,m12:0}});
+        o.uds[F.id]+=q;
+        if(!sinV&&v<hoy)o.venc.v+=q;else if(meses<=2)o.venc.m3+=q;else if(meses<=5)o.venc.m6+=q;else if(meses<=11)o.venc.m12+=q;
+        lotes.push({art:a,bod:F.nom,bodId:F.id,lote:l.lote||'',venc:sinV?'':l.venc,uds:q,vencido:!sinV&&v<hoy});
+      });
+    });
+  });
+  Object.values(arts).forEach(o=>{
+    o.costo=ajustarValorIVA(costoDe(o.art,'arsenal'),o.art);
+    o.tieneCosto=o.costo>0;
+    o.total=o.uds.botiquin+o.uds.bodega+o.uds.sapu;
+    const et=(typeof _resEtiquetas==='function')?_resEtiquetas(o.art,sapuSet,grpDe):{tags:[],grupos:[]};
+    o.tags=et.tags;o.grupos=et.grupos;
+  });
+  lotes.forEach(l=>{const o=arts[l.art];l.costo=o.costo;l.valor=o.tieneCosto?l.uds*o.costo:0;});
+  return{arts:Object.values(arts),lotes,R,fuentes};
+}
+function _ivPasa(o){
+  const F=_ivFiltro;
+  if(F.q&&!normArt(o.art).toLowerCase().includes(normArt(F.q).toLowerCase()))return false;
+  if(F.tag==='sin'&&o.tags.length)return false;
+  if(F.tag!=='todos'&&F.tag!=='sin'&&!o.tags.includes(F.tag))return false;
+  if(F.grupo&&!o.grupos.includes(F.grupo))return false;
+  if(F.bod!=='todas'&&!(o.uds[F.bod]>0))return false;
+  return true;
+}
+function _ivUds(o){return _ivFiltro.bod==='todas'?o.total:o.uds[_ivFiltro.bod];}
+function ivFiltrar(k,v){_ivFiltro[k]=v;verInventarioValorizado(k==='q');}
+function verInventarioValorizado(soloTabla){
+  _gastoExtraUltimaVista='invval';
+  const el=document.getElementById('gasto-extra-content');if(!el)return;
+  const D=_ivDatos();_ivUltimo=D;
+  if(!D.arts.length){
+    el.innerHTML='<div class="ph" style="min-height:15vh"><h2>Sin stock cargado</h2><p>Carga la Toma de inventario (Datos) o el stock de bodega central / SAPU (Urgencia SAPU → Reposición) para valorizar el inventario.</p></div>';
+    return;
+  }
+  const filas=D.arts.filter(_ivPasa).map(o=>{
+    const u=_ivUds(o);
+    // vencimientos: solo aplican al total; si se filtra una bodega se prorratea por lote
+    let vb={v:0,m3:0,m6:0,m12:0};
+    if(_ivFiltro.bod==='todas')vb=o.venc;
+    else{const hoy=new Date();hoy.setHours(0,0,0,0);const kHoy=hoy.getFullYear()*12+hoy.getMonth()+1;
+      D.lotes.forEach(l=>{if(l.art!==o.art||l.bodId!==_ivFiltro.bod||!l.venc)return;const v=_repoFinVenc(l.venc);const mm=v.getFullYear()*12+v.getMonth()+1-kHoy;
+        if(v<hoy)vb.v+=l.uds;else if(mm<=2)vb.m3+=l.uds;else if(mm<=5)vb.m6+=l.uds;else if(mm<=11)vb.m12+=l.uds;});}
+    return{...o,u,valor:o.tieneCosto?u*o.costo:0,vb};
+  }).filter(f=>f.u>0).sort((a,b)=>b.valor-a.valor||b.u-a.u);
+  const sum=fn=>filas.reduce((s,f)=>s+fn(f),0);
+  const valT=sum(f=>f.valor);
+  const valB={botiquin:0,bodega:0,sapu:0};filas.forEach(f=>{if(f.tieneCosto)['botiquin','bodega','sapu'].forEach(b=>{if(_ivFiltro.bod==='todas'||_ivFiltro.bod===b)valB[b]+=f.uds[b]*f.costo;});});
+  const vV=sum(f=>f.tieneCosto?f.vb.v*f.costo:0),v3=sum(f=>f.tieneCosto?f.vb.m3*f.costo:0),v6=sum(f=>f.tieneCosto?(f.vb.m3+f.vb.m6)*f.costo:0),v12=sum(f=>f.tieneCosto?(f.vb.m3+f.vb.m6+f.vb.m12)*f.costo:0);
+  const sinCosto=filas.filter(f=>!f.tieneCosto);
+  const iva=vistaGastoIVA==='con_iva'?'con IVA':'bruto';
+  const pct=x=>valT>0?(x>0&&x/valT<0.005?'<1%':Math.round(x/valT*100)+'%'):'';
+  const kpi=(t,v,sub,c,bg)=>`<div style="background:${bg||'var(--surf)'};border:1px solid ${c?c:'var(--bdr2)'};border-radius:var(--r);padding:.65rem .9rem"><div style="font-size:10px;font-weight:700;color:${c||'var(--ink3)'};letter-spacing:.02em">${t}</div><div style="font-size:21px;font-weight:700;color:${c||'var(--navy)'}">${v}</div>${sub?`<div style="font-size:11px;color:var(--ink3)">${sub}</div>`:''}</div>`;
+  // agrupaciones
+  const porTag={};filas.forEach(f=>{const ts=f.tags.length?f.tags:['Sin etiqueta'];ts.forEach(t=>{porTag[t]=(porTag[t]||0)+f.valor;});});
+  const porGrp={};filas.forEach(f=>(f.grupos||[]).forEach(g=>{porGrp[g]=(porGrp[g]||0)+f.valor;}));
+  const chips=(obj)=>Object.entries(obj).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<span style="display:inline-flex;gap:6px;align-items:baseline;padding:4px 10px;border:1px solid var(--bdr2);border-radius:20px;background:var(--surf);font-size:12px"><b>${_ivEsc(k)}</b><span style="font-family:DM Mono,monospace">$${fmt(v)}</span><span style="color:var(--ink3);font-size:11px">${pct(v)}</span></span>`).join(' ');
+  const tabla=()=>{
+    let t='<div style="max-height:520px;overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px"><thead><tr style="background:var(--navy);color:#fff;position:sticky;top:0;z-index:1">'+
+      ['Artículo','Etiquetas','Botiquín','Bodega central','SAPU','Total uds','Costo unit.','Valor','Vence ≤ 6 m ($)'].map((h,i)=>`<th style="padding:.45rem .6rem;text-align:${i<2?'left':'right'};font-weight:600;white-space:nowrap">${h}</th>`).join('')+'</tr></thead><tbody>';
+    filas.forEach((f,i)=>{const bg=i%2?'#fff':'var(--bg)';const v6f=f.tieneCosto?(f.vb.m3+f.vb.m6)*f.costo:0;
+      t+=`<tr style="background:${bg}"><td style="padding:.32rem .6rem;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${_ivEsc(f.art)}">${_ivEsc(f.art)}</td>
+      <td style="padding:.32rem .6rem;font-size:10.5px;color:var(--ink3);white-space:nowrap">${_ivEsc(f.tags.join(' · '))}</td>
+      ${['botiquin','bodega','sapu'].map(b=>`<td style="text-align:right;padding:.32rem .6rem;font-family:DM Mono,monospace;color:${f.uds[b]?'var(--ink2)':'var(--bdr)'}">${f.uds[b]?fmt(f.uds[b]):'—'}</td>`).join('')}
+      <td style="text-align:right;padding:.32rem .6rem;font-family:DM Mono,monospace;font-weight:600">${fmt(f.u)}</td>
+      <td style="text-align:right;padding:.32rem .6rem;font-family:DM Mono,monospace;color:${f.tieneCosto?'var(--ink2)':'#B85C00'}">${f.tieneCosto?'$'+fmt(f.costo):'sin costo'}</td>
+      <td style="text-align:right;padding:.32rem .6rem;font-family:DM Mono,monospace;font-weight:700;color:var(--navy)">${f.tieneCosto?'$'+fmt(f.valor):'—'}</td>
+      <td style="text-align:right;padding:.32rem .6rem;font-family:DM Mono,monospace;color:${v6f?'#B85C00':'var(--bdr)'}">${v6f?'$'+fmt(v6f):'—'}</td></tr>`;});
+    if(!filas.length)t+='<tr><td colspan="9" style="padding:1rem;text-align:center;color:var(--ink3)">Ningún artículo coincide con el filtro.</td></tr>';
+    return t+'</tbody></table></div>';
+  };
+  if(soloTabla){const tb=document.getElementById('iv-tabla');if(tb){tb.innerHTML=tabla();const c=document.getElementById('iv-cuenta');if(c)c.textContent=`${filas.length} artículos · $${fmt(valT)} ${iva}`;return;}}
+  const fuenteTxt=[`Botiquín: ${Object.keys(D.fuentes[0].map).length} artículos (Toma de inventario)`,
+    D.R.bodegaArchivo?`Bodega central: ${_ivEsc(D.R.bodegaArchivo)}`:'Bodega central: sin cargar',
+    D.R.sapuStockArchivo?`SAPU: ${_ivEsc(D.R.sapuStockArchivo)}`:'SAPU: sin cargar'];
+  const btn=(k,v,lab)=>{const on=_ivFiltro[k]===v;return `<button onclick="ivFiltrar('${k}','${v}')" style="padding:4px 11px;border:1.5px solid ${on?'var(--teal)':'var(--bdr)'};border-radius:20px;background:${on?'var(--teal)':'#fff'};color:${on?'#fff':'var(--ink2)'};cursor:pointer;font-size:12px;font-weight:600">${lab}</button>`;};
+  const grupos=Object.keys(gruposGasto||{}).sort();
+  let h=`<div style="background:#E9F5F4;border:1px solid var(--teal);border-radius:var(--r);padding:.6rem .9rem;margin-bottom:1rem;font-size:12px;color:var(--ink2)">
+    📦 <b>Inventario valorizado:</b> stock por lote de cada bodega × 💲 Valor unitario. ${fuenteTxt.join(' · ')}</div>`;
+  h+=`<div style="display:flex;align-items:center;gap:8px;margin-bottom:.9rem;flex-wrap:wrap">
+    <span style="font-weight:600;font-size:12.5px">🧾 Ver en:</span>
+    <button onclick="setVistaGastoIVAExtra('bruto')" style="padding:4px 12px;border:1.5px solid ${vistaGastoIVA==='bruto'?'var(--teal)':'var(--bdr)'};border-radius:20px;background:${vistaGastoIVA==='bruto'?'var(--teal)':'#fff'};color:${vistaGastoIVA==='bruto'?'#fff':'var(--ink2)'};cursor:pointer;font-size:12px;font-weight:600">Bruto</button>
+    <button onclick="setVistaGastoIVAExtra('con_iva')" style="padding:4px 12px;border:1.5px solid ${vistaGastoIVA==='con_iva'?'#EE881C':'var(--bdr)'};border-radius:20px;background:${vistaGastoIVA==='con_iva'?'#EE881C':'#fff'};color:${vistaGastoIVA==='con_iva'?'#fff':'var(--ink2)'};cursor:pointer;font-size:12px;font-weight:600">Con IVA</button>
+    <span style="flex:1"></span>
+    <button onclick="ivExcel()" style="padding:6px 14px;border:none;border-radius:var(--r);background:var(--navy);color:#fff;cursor:pointer;font-size:12.5px;font-weight:600">⬇ Excel</button>
+  </div>`;
+  h+=`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:9px;margin-bottom:.8rem">
+    ${kpi('VALOR TOTAL ('+iva.toUpperCase()+')','$'+fmt(valT),`${fmt(sum(f=>f.u))} uds · ${filas.length} artículos`,'var(--navy)','#EEF5F5')}
+    ${kpi('BOTIQUÍN','$'+fmt(valB.botiquin),pct(valB.botiquin))}
+    ${kpi('BODEGA CENTRAL','$'+fmt(valB.bodega),D.R.bodegaArchivo?pct(valB.bodega):'sin cargar')}
+    ${kpi('SAPU','$'+fmt(valB.sapu),D.R.sapuStockArchivo?pct(valB.sapu):'sin cargar')}
+  </div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:9px;margin-bottom:1rem">
+    ${kpi('YA VENCIDO EN STOCK','$'+fmt(vV),'lotes con vencimiento pasado',vV?'#C63A3F':null,vV?'#FDEDEE':null)}
+    ${kpi('VENCE ≤ 3 MESES','$'+fmt(v3),pct(v3),v3?'#B85C00':null,v3?'#FFF3E5':null)}
+    ${kpi('VENCE ≤ 6 MESES','$'+fmt(v6),pct(v6))}
+    ${kpi('VENCE ≤ 12 MESES','$'+fmt(v12),pct(v12))}
+    ${kpi('CON STOCK SIN COSTO',String(sinCosto.length),sinCosto.length?`${fmt(sinCosto.reduce((s,f)=>s+f.u,0))} uds no valorizadas`:'todo valorizado',sinCosto.length?'#B85C00':null,sinCosto.length?'#FFF3E5':null)}
+  </div>`;
+  h+=`<div style="margin-bottom:.6rem;font-size:12px;color:var(--ink3);font-weight:700">POR ETIQUETA <span style="font-weight:400">(un artículo con varias etiquetas suma en cada una)</span></div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:.9rem">${chips(porTag)||'<span style="color:var(--ink3);font-size:12px">—</span>'}</div>`;
+  if(Object.keys(porGrp).length)h+=`<div style="margin-bottom:.6rem;font-size:12px;color:var(--ink3);font-weight:700">POR GRUPO</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:.9rem">${chips(porGrp)}</div>`;
+  h+=`<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:.4rem 0 .7rem">
+    <input id="iv-q" type="search" placeholder="Buscar artículo…" value="${_ivEsc(_ivFiltro.q)}" oninput="ivFiltrar('q',this.value)" style="padding:6px 10px;border:1.5px solid var(--bdr);border-radius:var(--r);font-size:12.5px;min-width:200px">
+    ${btn('bod','todas','Todas las bodegas')}${btn('bod','botiquin','Botiquín')}${btn('bod','bodega','Bodega central')}${btn('bod','sapu','SAPU')}
+    <span style="width:8px"></span>
+    ${['todos','PM','CPU','FOFAR','IAAPS','SAPU','sin'].map(t=>btn('tag',t,t==='todos'?'Todas las etiquetas':t==='sin'?'Sin etiqueta':t)).join('')}
+    ${grupos.length?`<select onchange="ivFiltrar('grupo',this.value)" style="padding:5px 8px;border:1.5px solid var(--bdr);border-radius:var(--r);font-size:12px"><option value="">Todos los grupos</option>${grupos.map(g=>`<option value="${_ivEsc(g)}"${_ivFiltro.grupo===g?' selected':''}>${_ivEsc(g)}</option>`).join('')}</select>`:''}
+  </div>`;
+  h+=`<div style="background:var(--surf);border:1px solid var(--bdr2);border-radius:var(--rl2);overflow:hidden"><div style="padding:.55rem 1rem;background:var(--bg);border-bottom:1px solid var(--bdr2);font-size:11.5px;font-weight:700;color:var(--ink2)">DETALLE POR ARTÍCULO · <span id="iv-cuenta">${filas.length} artículos · $${fmt(valT)} ${iva}</span></div><div id="iv-tabla">${tabla()}</div></div>`;
+  if(sinCosto.length)h+=`<div style="margin-top:.8rem;font-size:12px;color:#8A4500;background:#FFF3E5;border:1px solid #FFCC80;border-radius:var(--r);padding:.55rem .9rem">⚠ ${sinCosto.length} artículo(s) con stock no tienen costo cargado y no suman al valor. Cárgalos en 💲 Valor unitario o en la ficha del artículo.</div>`;
+  el.innerHTML=h;
+  el.scrollIntoView({behavior:'smooth',block:'start'});
+}
+function ivExcel(){
+  const D=_ivUltimo||_ivDatos();
+  if(!D.arts.length){alert('No hay stock cargado para valorizar.');return;}
+  const iva=vistaGastoIVA==='con_iva'?'con IVA':'bruto';
+  const arts=D.arts.filter(_ivPasa).filter(o=>_ivUds(o)>0).map(o=>({...o,u:_ivUds(o)})).sort((a,b)=>(b.tieneCosto?b.u*b.costo:0)-(a.tieneCosto?a.u*a.costo:0));
+  const r=x=>Math.round(x);
+  const h1=[['Artículo','Etiquetas','Grupos','Botiquín (uds)','Bodega central (uds)','SAPU (uds)','Total (uds)','Costo unitario ('+iva+')','Valor ('+iva+')','Vencido (uds)','Vence ≤3 m (uds)','Vence ≤6 m (uds)','Vence ≤12 m (uds)','Valor vence ≤6 m']];
+  arts.forEach(o=>h1.push([o.art,o.tags.join(', '),(o.grupos||[]).join(', '),o.uds.botiquin,o.uds.bodega,o.uds.sapu,o.u,o.tieneCosto?r(o.costo):'sin costo',o.tieneCosto?r(o.u*o.costo):0,o.venc.v,o.venc.m3,o.venc.m3+o.venc.m6,o.venc.m3+o.venc.m6+o.venc.m12,o.tieneCosto?r((o.venc.m3+o.venc.m6)*o.costo):0]));
+  const set=new Set(arts.map(o=>o.art));
+  const h2=[['Artículo','Bodega','Lote','Vencimiento','Unidades','Costo unitario ('+iva+')','Valor ('+iva+')','Estado']];
+  D.lotes.filter(l=>set.has(l.art)&&(_ivFiltro.bod==='todas'||l.bodId===_ivFiltro.bod)).sort((a,b)=>a.art.localeCompare(b.art)||a.bod.localeCompare(b.bod))
+    .forEach(l=>h2.push([l.art,l.bod,l.lote,l.venc||'sin vencimiento',l.uds,l.costo>0?r(l.costo):'sin costo',r(l.valor),l.vencido?'VENCIDO':'']));
+  const tot=k=>arts.reduce((s,o)=>s+(o.tieneCosto?o.uds[k]*o.costo:0),0);
+  const h3=[['Inventario valorizado — Pingüino Delta'],['Generado',new Date().toLocaleString('es-CL')],['Vista',iva],[],
+    ['Bodega','Valor'],['Botiquín',r(tot('botiquin'))],['Bodega central',r(tot('bodega'))],['SAPU',r(tot('sapu'))],
+    ['Total',r(arts.reduce((s,o)=>s+(o.tieneCosto?o.u*o.costo:0),0))],[],['Artículos con stock sin costo',arts.filter(o=>!o.tieneCosto).length]];
+  const wb=XLSX.utils.book_new();
+  const ws1=XLSX.utils.aoa_to_sheet(h1);ws1['!cols']=[{wch:48},{wch:16},{wch:16}].concat(Array(11).fill({wch:14}));
+  const ws2=XLSX.utils.aoa_to_sheet(h2);ws2['!cols']=[{wch:48},{wch:15},{wch:14},{wch:12},{wch:10},{wch:14},{wch:14},{wch:10}];
+  const ws3=XLSX.utils.aoa_to_sheet(h3);ws3['!cols']=[{wch:32},{wch:18}];
+  XLSX.utils.book_append_sheet(wb,ws3,'Resumen');XLSX.utils.book_append_sheet(wb,ws1,'Por artículo');XLSX.utils.book_append_sheet(wb,ws2,'Por lote');
+  XLSX.writeFile(wb,'Inventario_valorizado_'+new Date().toISOString().slice(0,10)+'.xlsx');
 }
 function verValorizacionMerma(){
   _gastoExtraUltimaVista='merma';
