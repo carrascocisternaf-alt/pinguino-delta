@@ -215,6 +215,14 @@ async def main():
         r=await pg.evaluate("""(()=>{const R=_repoCfg();return{inv:(inv['PARACETAMOL 500 MG COMPRIMIDO']||[]).length,bod:R.bodega['IBUPROFENO 400 MG COMPRIMIDO'][0].stock,
           sapu:R.sapuStock['INSULINA CRISTALINA 100 UI/ML SOLUCIÓN INYECTABLE'][0].stock,fecha:R.sapuStockFecha,st:[...document.querySelectorAll('.pkb-st')].map(e=>e.textContent.slice(0,2))}})()""")
         ok(r['inv']==2 and r['bod']==300 and r['sapu']==1 and r['fecha']=='2026-11-01' and r['st']==['✓ ','✓ '],f'Paquete de bodegas: carga Botiquín, Bodega central y SAPU de una vez ({r})')
+        # Resumen: un mes con toda la columna en 0 (aún no ingresado) no cuenta como «mes anterior»
+        r=await pg.evaluate("""(()=>{const bk=cons_mensual;const hoy=new Date();let m=hoy.getMonth()-1,y=hoy.getFullYear();if(m<0){m=11;y--;}
+          let m2=m-1,y2=y;if(m2<0){m2=11;y2--;}
+          const mk=(a,b)=>{const h={};(h[y]=h[y]||{})[MESES[m]]=a;(h[y2]=h[y2]||{})[MESES[m2]]=b;return h;};
+          cons_mensual={'ART A':mk(0,50),'ART B':mk(0,20)};const c=_resCfg();const b0=c.base;c.base='ant';resCalcular();
+          const x=_resConsBase('ART A',c,hoy);cons_mensual={'ART A':mk(5,50),'ART B':mk(0,20)};resCalcular();const z=_resConsBase('ART B',c,hoy);
+          c.base=b0;cons_mensual=bk;resCalcular();return{c:x.c,mes:x.antMes,vacio:MC[m]+' '+String(y).slice(2),cB:z.c}})()""")
+        ok(r['c']==50 and r['mes']!=r['vacio'] and r['cB']==0,f'Resumen: «Mes anterior» salta el mes aún no ingresado (todo en 0), pero respeta un 0 real ({r})')
         # Inventario valorizado: stock de las tres bodegas × valor unitario
         r=await pg.evaluate("""(()=>{costoMap['IBUPROFENO 400 MG COMPRIMIDO']=10;costoMap['INSULINA CRISTALINA 100 UI/ML SOLUCIÓN INYECTABLE']=1000;vistaGastoIVA='bruto';
           switchMode('analisis');anSwitch('gasto');verInventarioValorizado();const D=_ivDatos();const o=D.arts.find(x=>x.art==='IBUPROFENO 400 MG COMPRIMIDO');

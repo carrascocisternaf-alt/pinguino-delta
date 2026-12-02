@@ -21160,12 +21160,22 @@ function _resEtiquetas(a,sapuSet,grpDe){
   if(sapuSet.has(normArt(a)))t.push('SAPU');
   return{tags:t,grupos:grpDe[a]||[]};
 }
+/* Meses con consumo cargado: un mes cuya columna está en 0 para TODOS los artículos
+   se considera aún no ingresado (la planilla trae los meses futuros en 0). Sin esto,
+   al empezar diciembre el «Mes anterior» era noviembre vacío y todo quedaba sin consumo. */
+let _RES_MESES_DATO=null;
+function _resMesesConDato(){
+  const S=new Set();
+  Object.values(cons_mensual||{}).forEach(h=>Object.entries(h||{}).forEach(([y,o])=>Object.entries(o||{}).forEach(([mm,v])=>{if(+v>0){const i=MESES.indexOf(mm);if(i>=0)S.add(+y*12+i);}})));
+  return S;
+}
 function _resConsBase(a,cfg,hoy){
   const h=cons_mensual[a];const base=+cons_map[a]||0;
   // meses cerrados (anteriores al mes en curso), del más reciente hacia atrás
   const vals=[];let ant=null,antMes=null;
   if(h){let y=hoy.getFullYear(),m=hoy.getMonth();// m = índice 0..11 del mes en curso → partimos del anterior
     for(let k=0;k<36&&vals.length<Math.max(1,cfg.n);k++){m--;if(m<0){m=11;y--;}const v=h[y]&&h[y][MESES[m]];if(v===undefined||v===null||v==='')continue;
+      if(_RES_MESES_DATO&&!_RES_MESES_DATO.has(y*12+m))continue; // mes aún no cargado en la planilla (toda la columna en 0)
       if(ant===null){ant=+v||0;antMes=MC[m]+' '+String(y).slice(2);}vals.push(+v||0);}
   }
   let c,fuente;
@@ -21175,6 +21185,7 @@ function _resConsBase(a,cfg,hoy){
   return{c,ant,antMes,fuente};
 }
 function resCalcular(){
+  _RES_MESES_DATO=_resMesesConDato();
   const cfg=_resCfg();const hoy=new Date();hoy.setHours(12,0,0,0);
   const y0=hoy.getFullYear(),m0=hoy.getMonth()+1;
   const meses=[];for(let k=0;k<=Math.max(0,cfg.meses);k++){let m=m0+k,y=y0;while(m>12){m-=12;y++;}meses.push({y,m});}
