@@ -22040,7 +22040,18 @@ async function nubeSincronizar(manual){
     const algunoOK=NUBE_ARCH.some(A=>NUBE.estado[A.k]&&NUBE.estado[A.k].enLinea);NUBE.sinRed=enLinea?!algunoOK:navigator.onLine===false;
     if(algunoOK)NUBE.ultimaSync=Date.now();
   }catch(e){if(e.sinSesion){NUBE.tok=null;_lsS('pdn_tok',null);}}
-  finally{_nubeOcupado=false;nubeRender();}
+  finally{_nubeOcupado=false;nubeRender();try{_nubeRefrescarVistas();}catch(e){console.error(e);}}
+}
+/* Tras sincronizar, la vista abierta se recalcula con los datos recién llegados
+   (antes el Resumen abierto mientras cargaba quedaba en «Carga tus archivos»).
+   Solo si cambió algo, para no borrar lo que se está escribiendo en el buscador. */
+let _nubeVistaFirma='';
+function _nubeRefrescarVistas(){
+  const firma=JSON.stringify(Object.keys(NUBE.estado||{}).map(k=>[k,(NUBE.estado[k]||{}).aplicadoEtag||'']))+'|'+Object.keys(inv||{}).length+'|'+Object.keys(cons_map||{}).length;
+  if(firma===_nubeVistaFirma)return;_nubeVistaFirma=firma;
+  const visible=id=>{const e=document.getElementById(id);return !!(e&&e.offsetParent!==null);};
+  if(visible('a-dash-content')&&document.getElementById('a-stab-dash')?.classList.contains('s-on')&&typeof resRender==='function')resRender();
+  if(visible('gasto-extra-content')&&typeof _gastoExtraUltimaVista!=='undefined'&&_gastoExtraUltimaVista==='invval'&&typeof verInventarioValorizado==='function')verInventarioValorizado();
 }
 
 // ══ MODO «COMO LOTES» (nov-2026): sin cuenta Microsoft ══

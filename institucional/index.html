@@ -73,7 +73,7 @@ const FUENTE = 'https://carrascocisternaf-alt.github.io/pinguino-delta/';
     '🚑 En Urgencia (SAPU) está la reposición semanal y el pedido del jueves.',
     '💾 Sin internet, Delta abre con la última copia guardada en este navegador.'];
   let t = Math.floor(Math.random() * TIPS.length);
-  const tip = () => { $('tip').style.opacity = 0; setTimeout(() => { $('tip').textContent = TIPS[t++ % TIPS.length]; $('tip').style.opacity = 1; }, 300); };
+  const tip = () => { const e = $('tip'); if (!e) return; e.style.opacity = 0; setTimeout(() => { const e2 = $('tip'); if (!e2) return; e2.textContent = TIPS[t++ % TIPS.length]; e2.style.opacity = 1; }, 300); };
   tip(); const tipT = setInterval(tip, 3500);
   const db = () => new Promise((ok, ko) => { const r = indexedDB.open('delta-cargador', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); });
   const leer = async k => { try { const d = await db(); return await new Promise(ok => { const q = d.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => ok(q.result); q.onerror = () => ok(null); }); } catch (e) { return null; } };

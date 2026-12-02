@@ -125,6 +125,14 @@ async def main():
         await pg2.reload(); await pg2.wait_for_timeout(4500)
         r=await pg2.evaluate("({inv:Object.keys(inv).length,cons:Object.keys(cons_map).length,dias:_sdCfg().diarioDias.length})")
         ok(r['inv']==ninv and r['cons']>0 and r['dias']==15,f'Otro PC con el link ve el mismo stock, consumos y diario SAPU ({r}, inv PC1 {ninv})')
+        # Resumen abierto mientras sincroniza: se recalcula solo al llegar los datos
+        await pg2.reload()
+        for _ in range(60):
+            if await pg2.evaluate("typeof aSwitch==='function'&&!!document.querySelector('.mode-tabs')"): break
+            await pg2.wait_for_timeout(100)
+        await pg2.evaluate("switchMode('arsenal');aSwitch('dash')"); await pg2.wait_for_timeout(4500)
+        t=await pg2.evaluate("document.getElementById('a-dash-content').innerText")
+        ok('Bajo umbral o quiebre' in t and 'Carga tus archivos' not in t,f'Resumen abierto durante la sincronización se actualiza solo ({t[:80]!r})')
         # ── PC 2 sin internet: recarga y usa la última copia ──
         N.caido=True
         await pg2.reload(); await pg2.wait_for_timeout(4000)
