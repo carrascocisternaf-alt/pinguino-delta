@@ -229,8 +229,9 @@ async def main():
           const lots=[{stock:300,venc:'12/2035'}],cfg={umbral:1,venc:true};
           const A=_resBajarCero(lots,100,mk(i=>i===1?200:0),cfg,k0,k0+2);
           const B=_resBajarCero(lots,100,mk(i=>i>=1?100:0),cfg,k0,k0+2);
-          return{A:A.map(z=>[z.accion,z.sinPost,!!z.cae]),B:B.map(z=>z.accion)}})()""")
-        ok(r['A']==[['mantener',True,True]] and r['B'][0]=='cero',f'Resumen Bajar a 0: sin programación posterior → Mantener; con programación futura → Bajar a 0 ({r})')
+          const C=_resBajarCero(lots,100,mk(i=>i>=1?100:0),cfg,k0,k0+5,k0+2);
+          return{A:A.map(z=>[z.accion,z.sinPost,!!z.cae]),B:B.map(z=>z.accion),C:C.map(z=>z.k-k0)}})()""")
+        ok(r['A']==[['mantener',True,True]] and r['B'][0]=='cero' and r['C']==[2],f'Resumen Bajar a 0: sin programación posterior → Mantener; con programación futura → Bajar a 0 ({r})')
         await pg.evaluate("Object.assign(_resCfg(),{vista:'cero'});switchMode('arsenal');aSwitch('dash')"); await pg.wait_for_timeout(800)
         t=await pg.evaluate("document.getElementById('res-tabla').innerText")
         await pg.evaluate("Object.assign(_resCfg(),{vista:'sit'})")
