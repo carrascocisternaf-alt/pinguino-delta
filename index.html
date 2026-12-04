@@ -21145,11 +21145,11 @@ function _sapuSyncPaso(p){
    - Meses cubiertos = stock esperado / consumo base. Alerta bajo el umbral.
    - Pedido especial (sin reprogramar) = lo que falta para llegar a la cobertura
      objetivo al cierre del período con lo que ya está programado. */
-const RES_DEF={meses:0,base:'prom',n:3,umbral:1,obj:2,venc:true,prog:'todos',grupo:'',origen:'',q:'',solo:false,vista:'sit',orden:'cob',dir:1};
+const RES_DEF={meses:0,base:'prom',n:3,umbral:1,obj:2,venc:true,prog:'todos',grupo:'',origen:'',q:'',solo:false,soloCero:false,vista:'sit',orden:'cob',dir:1};
 let RES=null,RES_ULT=null;
 function _resCfg(){if(!RES){let g=null;try{g=JSON.parse(localStorage.getItem('pd_res')||'null');}catch(e){}RES=Object.assign({},RES_DEF,g||{});RES.q='';}return RES;}
 function _resGuardarCfg(){try{const c=Object.assign({},RES);delete c.q;localStorage.setItem('pd_res',JSON.stringify(c));}catch(e){}}
-function resParam(k,v){const c=_resCfg();c[k]=['meses','n','umbral','obj'].includes(k)?(+v||0):(k==='venc'||k==='solo'?!!v:v);_resGuardarCfg();if(k==='q'){_resTabla();return;}resRender();}
+function resParam(k,v){const c=_resCfg();c[k]=['meses','n','umbral','obj'].includes(k)?(+v||0):(k==='venc'||k==='solo'||k==='soloCero'?!!v:v);_resGuardarCfg();if(k==='q'){_resTabla();return;}resRender();}
 function resOrden(k){const c=_resCfg();if(c.orden===k)c.dir=-c.dir;else{c.orden=k;c.dir=k==='art'?1:(k==='cob'||k==='cobMin'?1:-1);}_resGuardarCfg();_resTabla();}
 const _resF1=v=>v==null||!isFinite(v)?'—':(Math.abs(v)>=99?(v>0?'>99':'<-99'):v.toFixed(1).replace('.',','));
 const _resN=v=>v==null||!isFinite(v)?'—':Math.round(v).toLocaleString('es-CL');
@@ -21183,6 +21183,53 @@ function _resConsBase(a,cfg,hoy){
   else if(cfg.base==='prom'&&vals.length){c=vals.reduce((s,x)=>s+x,0)/vals.length;fuente=`prom. ${vals.length} m`;}
   else{c=base;fuente='base cargada';}
   return{c,ant,antMes,fuente};
+}
+/* «Bajar a cero» en el Resumen (dic-2026, a pedido de Felipe).
+   Para cada mes de la ventana (mes en curso → «Evaluar hasta») con programación vigente,
+   evalúa si ese ingreso se puede cancelar o reducir SIN quedar bajo el umbral mínimo en
+   NINGÚN mes posterior, revisando también la programación futura cargada (no solo la
+   ventana): si se baja a 0 en enero pero no hay nada programado después, el stock se
+   agota y la sugerencia pasa a «Mantener» con el mes en que faltaría.
+   Mismo motor que el Resumen: lotes FEFO, vencimientos y consumo base constante.
+   Las reducciones aceptadas se acumulan mes a mes (no se cuenta dos veces el mismo stock). */
+function _resBajarCero(lots,c,pd,cfg,kIni,kFin){
+  if(!(c>0)||!pd||!pd.años)return[];
+  const pk={};let kUlt=0;
+  Object.entries(pd.años).forEach(([yy,o])=>Object.entries(o||{}).forEach(([mm,v])=>{const i=MESES.indexOf(mm);if(i<0)return;const k=+yy*12+i+1;if(k<kIni)return;pk[k]=+v||0;kUlt=Math.max(kUlt,k);}));
+  const cands=Object.keys(pk).map(Number).filter(k=>k<=kFin&&pk[k]>0).sort((a,b)=>a-b);
+  if(!cands.length)return[];
+  // horizonte: hasta el último mes con programación cargada, y al menos la ventana + umbral
+  const H=Math.max(kUlt,kFin+Math.ceil(cfg.umbral||0));
+  const thr=(cfg.umbral||0)*c;
+  const L0=lots.map(l=>{const v=_repoFinVenc(l.venc);return{q:+l.stock||0,k:v.getFullYear()<9999?v.getFullYear()*12+v.getMonth()+1:Infinity};}).filter(x=>x.q>0);
+  const lab=k=>{const y=Math.floor((k-1)/12),m=k-y*12;return MC[m-1]+' '+String(y).slice(2);};
+  const sim=red=>{let L=L0.map(x=>({...x}));if(cfg.venc){L.forEach(x=>{if(x.k<kIni)x.q=0;});L=L.filter(x=>x.q>0);}
+    let falta=0;const out={};
+    for(let k=kIni;k<=H;k++){const p=Math.max(0,(pk[k]||0)-(red[k]||0));if(p>0)L.push({q:p,k:Infinity});
+      L.sort((a,b)=>a.k-b.k);let r=c;for(const x of L){if(r<=0)break;const t=Math.min(x.q,r);x.q-=t;r-=t;}
+      falta+=r;if(cfg.venc)L.forEach(x=>{if(x.k===k)x.q=0;});L=L.filter(x=>x.q>0);
+      out[k]=L.reduce((a,x)=>a+x.q,0)-falta;}
+    return out;};
+  const primeroBajo=(S,desde)=>{for(let k=desde;k<=H;k++)if(S[k]<thr-1e-9)return k;return null;};
+  const red={};const res=[];
+  cands.forEach(k=>{
+    const p=pk[k];
+    const base=sim(red); // con las reducciones ya aceptadas
+    const sinIng=sim({...red,[k]:p});
+    const sMes=sinIng[k];
+    // candidato solo si, aun sin este ingreso, el mes queda cubierto sobre el umbral
+    if(!(sMes>=thr))return;
+    const caeCero=primeroBajo(sinIng,k);
+    let r=0;
+    if(caeCero===null)r=p;
+    else if(primeroBajo(base,k)===null){let lo=0,hi=p;while(lo<hi){const mid=Math.ceil((lo+hi)/2);if(primeroBajo(sim({...red,[k]:mid}),k)===null)lo=mid;else hi=mid-1;}r=lo;}
+    r=Math.floor(r);
+    if(r>0)red[k]=r;
+    let prox=null;for(let j=k+1;j<=kUlt;j++)if(pk[j]>0){prox={k:j,lab:lab(j),p:pk[j]};break;}
+    res.push({k,mes:lab(k),y:Math.floor((k-1)/12),m:k-Math.floor((k-1)/12)*12,p,r,nuevo:p-r,accion:r>=p?'cero':(r>0?'reducir':'mantener'),
+      sSin:sMes,cobSin:sMes/c,cae:caeCero!==null?lab(caeCero):null,prox,progHasta:kUlt?lab(kUlt):null,sinPost:!prox});
+  });
+  return res;
 }
 function resCalcular(){
   _RES_MESES_DATO=_resMesesConDato();
@@ -21231,7 +21278,8 @@ function resCalcular(){
     const et=_resEtiquetas(a,sapuSet,grpDe);
     const pedido=cb.c>0?Math.max(0,Math.ceil(cfg.obj*cb.c-sFin)):0;
     const estado=cb.c<=0?'sin-consumo':(sFin<0?'quiebre':(cob<cfg.umbral?'bajo':(cobMin<cfg.umbral?'baja-en-periodo':'ok')));
-    filas.push({art:a,stock,cons:cb.c,ant:cb.ant,antMes:cb.antMes,fuente:cb.fuente,progEval:progMes(fin.y,fin.m),lleg,sFin,cob,cobMin:isFinite(cobMin)?cobMin:null,quiebre,vencido,tieneProg,origenes:ors,tags:et.tags,grupos:et.grupos,pedido,estado,detalle});
+    const cero=_resBajarCero(lots,cb.c,pd,cfg,kIni,fin.y*12+fin.m);
+    filas.push({art:a,stock,cons:cb.c,ant:cb.ant,antMes:cb.antMes,fuente:cb.fuente,progEval:progMes(fin.y,fin.m),lleg,sFin,cob,cobMin:isFinite(cobMin)?cobMin:null,quiebre,vencido,tieneProg,origenes:ors,tags:et.tags,grupos:et.grupos,pedido,estado,detalle,cero});
   });
   RES_ULT={filas,meses,fin,origenes:[...origenes].sort(),grupos:Object.keys(gruposGasto||{}).sort()};
   return RES_ULT;
@@ -21245,6 +21293,7 @@ function _resFiltradas(){
     if(cfg.origen){if(cfg.origen==='__sin'){if(x.origenes.length)return false;}else if(!x.origenes.includes(cfg.origen))return false;}
     if(t.length&&!t.every(w=>normArt(x.art).includes(w)))return false;
     if(cfg.vista==='ped'&&!(x.pedido>0))return false;
+    if(cfg.vista==='cero'&&!(x.cero||[]).some(z=>!cfg.soloCero||z.accion!=='mantener'))return false;
     if(cfg.solo&&cfg.vista==='sit'&&!['quiebre','bajo','baja-en-periodo'].includes(x.estado))return false;
     return true;});
   const k=cfg.orden,d=cfg.dir;
@@ -21260,7 +21309,20 @@ function _resTabla(){
   const tags=x=>x.tags.map(t=>`<span class="res-tag">${t}</span>`).join('')+x.grupos.map(g=>`<span class="res-tag g">${_sapuEsc(g)}</span>`).join('');
   const est=x=>{const e=_RES_EST[x.estado];return`<span class="res-pill" style="background:${e[1]};color:${e[2]}">${e[0]}</span>${x.quiebre?`<div class="res-sub">quiebre ${x.quiebre}</div>`:''}`;};
   let h;
-  if(cfg.vista==='ped'){
+  if(cfg.vista==='cero'){
+    const ACC={cero:['Bajar a 0','#1F5FA8','#fff'],reducir:['Reducir','#CFE2F7','#123E6E'],mantener:['Mantener','#FBE3BF','#7A4A00']};
+    const rows=[];f.forEach(x=>(x.cero||[]).forEach(z=>{if(cfg.soloCero&&z.accion==='mantener')return;rows.push([x,z]);}));
+    rows.sort((a,b)=>cfg.orden==='art'?0:(a[1].k-b[1].k));
+    h=`<table class="res-t"><thead><tr>${th('art','Artículo')}<th>Etiquetas</th><th title="Mes de la ventana con programación vigente">Mes</th><th class="n">Programado</th><th>Sugerencia</th><th class="n" title="Stock al cierre de ese mes si NO llegara ese ingreso">Stock fin de mes sin ese ingreso</th><th title="Siguiente mes con programación cargada">Próxima programación</th><th title="Revisión de toda la programación futura cargada">Si se baja a 0…</th></tr></thead><tbody>${
+      rows.map(([x,z])=>{const a=ACC[z.accion];
+        const sug=z.accion==='cero'?'Bajar a 0':z.accion==='reducir'?`Reducir a ${_resN(z.nuevo)}`:'Mantener';
+        const si=z.cae?`<b style="color:var(--red)">quedaría bajo ${_resF1(cfg.umbral)} m en ${z.cae}</b>`:`cubre ≥ ${_resF1(cfg.umbral)} m hasta ${z.progHasta||'el fin'}`;
+        return`<tr><td class="res-art">${_sapuEsc(x.art)}<div class="res-sub">consumo ${_resN(x.cons)}/mes · stock hoy ${_resN(x.stock)}</div></td><td>${tags(x)}</td><td>${z.mes}</td><td class="n">${_resN(z.p)}</td>
+        <td><span class="res-pill" style="background:${a[1]};color:${a[2]}">${sug}</span>${z.accion==='reducir'?`<div class="res-sub">cancelar ${_resN(z.r)}</div>`:''}</td>
+        <td class="n">${_resN(z.sSin)}<div class="res-sub">${_resF1(z.cobSin)} meses</div></td>
+        <td>${z.prox?`${z.prox.lab} · ${_resN(z.prox.p)}`:`<b style="color:var(--red)">ninguna cargada</b>`}${z.progHasta?`<div class="res-sub">programación cargada hasta ${z.progHasta}</div>`:''}</td>
+        <td>${si}${z.sinPost&&z.accion!=='cero'?'<div class="res-sub">sin programación posterior</div>':''}</td></tr>`;}).join('')||'<tr><td colspan="8" class="res-vacio">Ningún mes de la ventana se puede bajar a 0 con estos filtros.</td></tr>'}</tbody></table>`;
+  }else if(cfg.vista==='ped'){
     h=`<table class="res-t"><thead><tr>${th('art','Artículo')}<th>Etiquetas</th><th>Origen</th>${th('cons','Consumo base','Consumo mensual usado',1)}${th('stock','Stock actual','',1)}${th('lleg','Llega en el período','Programación vigente de los meses evaluados',1)}${th('sFin','Stock fin '+MC[fin.m-1],'Stock esperado al cierre del período',1)}${th('cob','Meses cubiertos','',1)}${th('pedido',`Pedido para ${_resF1(cfg.obj)} m`,'Unidades para llegar a la cobertura objetivo al cierre del período',1)}<th>Estado</th></tr></thead><tbody>${
       f.map(x=>`<tr class="res-${x.estado}"><td class="res-art">${_sapuEsc(x.art)}</td><td>${tags(x)}</td><td class="res-sub">${_sapuEsc(x.origenes.join(', ')||'Sin programación')}</td><td class="n">${_resN(x.cons)}<div class="res-sub">${x.fuente}</div></td><td class="n">${_resN(x.stock)}</td><td class="n">${_resN(x.lleg)}</td><td class="n">${x.sFin<0?`0<div class="res-sub" style="color:var(--red)">faltan ${_resN(-x.sFin)}</div>`:_resN(x.sFin)}</td><td class="n"><b>${x.cob!=null&&x.cob<0?'0':_resF1(x.cob)}</b></td><td class="n res-ped">${_resN(x.pedido)}</td><td>${est(x)}</td></tr>`).join('')||'<tr><td colspan="10" class="res-vacio">Ningún artículo necesita pedido especial con estos filtros.</td></tr>'}</tbody></table>`;
   }else{
@@ -21279,7 +21341,7 @@ function resRender(){
   const cnt=k=>f.filter(x=>x.estado===k).length;
   const mesesOpt=Array.from({length:13},(_,k)=>{const {y,m}=(()=>{let m=new Date().getMonth()+1+k,y=new Date().getFullYear();while(m>12){m-=12;y++;}return{y,m};})();return`<option value="${k}"${cfg.meses===k?' selected':''}>${MESES[m-1][0].toUpperCase()+MESES[m-1].slice(1)} ${y}${k===0?' (mes en curso)':''}</option>`;}).join('');
   const sel=(id,k,ops)=>`<select id="${id}" onchange="resParam('${k}',this.value)">${ops.map(([v,l])=>`<option value="${_sapuEsc(v)}"${String(cfg[k])===String(v)?' selected':''}>${_sapuEsc(l)}</option>`).join('')}</select>`;
-  const kpi=(k,l,n,col,nota)=>`<div class="kpi res-kf${cfg.vista==='sit'&&cfg.solo&&k==='alertas'?' on':''}" ${k?`role="button" tabindex="0" onclick="${k==='ped'?"resParam('vista','ped')":"_resCfg().vista='sit';resParam('solo',true)"}"`:''}><div class="kpi-lbl">${l}</div><div class="kpi-val" style="color:${col}">${n}</div><div class="sp-note" style="font-size:11px;color:var(--ink3)">${nota||''}</div></div>`;
+  const kpi=(k,l,n,col,nota)=>`<div class="kpi res-kf${cfg.vista==='sit'&&cfg.solo&&k==='alertas'?' on':''}" ${k?`role="button" tabindex="0" onclick="${k==='ped'?"resParam('vista','ped')":k==='cero'?"resParam('vista','cero')":"_resCfg().vista='sit';resParam('solo',true)"}"`:''}><div class="kpi-lbl">${l}</div><div class="kpi-val" style="color:${col}">${n}</div><div class="sp-note" style="font-size:11px;color:var(--ink3)">${nota||''}</div></div>`;
   el.innerHTML=`
   <div class="res-params">
     <label>Evaluar hasta (fin de mes)<select onchange="resParam('meses',this.value)">${mesesOpt}</select></label>
@@ -21293,17 +21355,20 @@ function resRender(){
     ${kpi('alertas','Bajo umbral o quiebre',cnt('quiebre')+cnt('bajo'),cnt('quiebre')+cnt('bajo')?'var(--red)':'var(--green)',`${cnt('quiebre')} en quiebre al cierre · clic para ver`)}
     ${kpi('alertas','Bajan del umbral en el período',cnt('baja-en-periodo'),'#B4530A','aunque se recuperan al cierre')}
     ${kpi('ped','Pedido especial',f.filter(x=>x.pedido>0).length,'var(--navy)',`para ${_resF1(cfg.obj)} meses al cierre · clic para ver`)}
+    ${kpi('cero','Bajar a 0 o reducir',f.reduce((n,x)=>n+(x.cero||[]).filter(z=>z.accion!=='mantener').length,0),'#1F5FA8',`meses · ${f.reduce((n,x)=>n+(x.cero||[]).filter(z=>z.accion==='mantener').length,0)} conviene mantener · clic para ver`)}
     ${kpi('','Con programación',f.filter(x=>x.tieneProg).length,'var(--ink)',`${f.filter(x=>!x.tieneProg).length} sin programación`)}
   </div>
   <div class="res-bar">
-    <div class="res-tabs"><button class="${cfg.vista==='sit'?'on':''}" onclick="resParam('vista','sit')">📋 Situación</button><button class="${cfg.vista==='ped'?'on':''}" onclick="resParam('vista','ped')">🛒 Pedido especial (sin reprogramar)</button></div>
+    <div class="res-tabs"><button class="${cfg.vista==='sit'?'on':''}" onclick="resParam('vista','sit')">📋 Situación</button><button class="${cfg.vista==='ped'?'on':''}" onclick="resParam('vista','ped')">🛒 Pedido especial (sin reprogramar)</button><button class="${cfg.vista==='cero'?'on':''}" onclick="resParam('vista','cero')">🔻 Bajar a 0</button></div>
     <input type="search" id="res-q" placeholder="🔍 Buscar artículo…" value="${_sapuEsc(cfg.q)}" oninput="resParam('q',this.value)">
     ${sel('res-prog','prog',[['todos','Con y sin programación'],['con','Solo con programación'],['sin','Solo sin programación']])}
     ${sel('res-grupo','grupo',[['','Todos los grupos y etiquetas'],...['SAPU','PM','CPU','FOFAR','IAAPS'].map(t=>['t:'+t,'Etiqueta '+t]),...R.grupos.map(g=>['g:'+g,'Grupo '+g])])}
     ${sel('res-origen','origen',[['','Todos los orígenes'],...R.origenes.map(o=>[o,o]),['__sin','Sin programación']])}
+    ${cfg.vista==='cero'?`<label class="res-chk"><input type="checkbox" ${cfg.soloCero?'checked':''} onchange="resParam('soloCero',this.checked)"> Ocultar «Mantener»</label>`:''}
     ${cfg.vista==='sit'?`<label class="res-chk"><input type="checkbox" ${cfg.solo?'checked':''} onchange="resParam('solo',this.checked)"> Solo alertas</label>`:''}
     <button class="btn-calc" style="flex:none;padding:7px 14px;font-size:13px" onclick="resExcel()">⬇ Excel</button>
   </div>
+  ${cfg.vista==='cero'?`<div class="res-nota" style="border-left:3px solid #1F5FA8;padding-left:.6rem">🔻 <b>Bajar a 0:</b> meses de la ventana (hasta <b>${MC[R.fin.m-1]} ${R.fin.y}</b>) con programación vigente cuyo ingreso se puede cancelar o reducir <b>sin quedar bajo ${_resF1(cfg.umbral)} mes(es) de cobertura en ningún mes posterior</b>, revisando toda la programación futura cargada (no solo la ventana). Si después no hay nada programado, la sugerencia queda en <b>Mantener</b> y se indica cuándo faltaría.</div>`:''}
   <div class="res-nota">Proyección sin reprogramar: stock actual + programación vigente (con tus ajustes manuales) − consumo base de cada mes, desde el mes en curso (completo) hasta el fin de <b>${MC[R.fin.m-1]} ${R.fin.y}</b>${cfg.venc?', descontando lotes que vencen':''}. Haz clic en los títulos para ordenar. <span id="res-n"></span></div>
   <div class="res-tw" id="res-tabla"></div>
   <details class="res-viejo"><summary>Indicadores anteriores del resumen general</summary><div style="margin:.6rem 0"><button onclick="calcularDashboard('arsenal')" class="btn-calc" style="flex:none;padding:8px 18px;font-size:13px">📊 Generar indicadores</button></div><div id="a-dash-viejo"></div></details>`;
@@ -21313,9 +21378,11 @@ function resExcel(){
   const R=RES_ULT;if(!R)return;const cfg=_resCfg();const f=_resFiltradas();const fin=MC[R.fin.m-1]+' '+R.fin.y;
   const est=x=>_RES_EST[x.estado][0];
   const filas=[['Artículo','Etiquetas','Grupos','Origen','Consumo mes anterior','Mes','Consumo base','Fuente consumo','Stock actual','Vencido descontado',`Programado ${MC[R.fin.m-1]}`,'Llega en el período',`Stock esperado fin ${fin}`,'Meses cubiertos','Cobertura mínima en el período','Quiebre proyectado',`Pedido para ${cfg.obj} m`,'Estado']].concat(f.map(x=>[x.art,x.tags.join(', '),x.grupos.join(', '),x.origenes.join(', ')||'Sin programación',x.ant==null?'':x.ant,x.antMes||'',Math.round(x.cons*10)/10,x.fuente,x.stock,x.vencido||0,x.progEval,x.lleg,Math.round(x.sFin),x.cob==null?'':(isFinite(x.cob)?Math.round(x.cob*10)/10:'>99'),x.cobMin==null?'':Math.round(x.cobMin*10)/10,x.quiebre||'',x.pedido,est(x)]));
+  if(cfg.vista==='cero'){filas.length=0;filas.push(['Artículo','Etiquetas','Grupos','Consumo base','Stock actual','Mes','Programado','Sugerencia','Cantidad sugerida','Unidades a cancelar','Stock fin de mes sin ese ingreso','Meses cubiertos sin ese ingreso','Próxima programación','Uds próxima','Programación cargada hasta','Si se baja a 0']);
+    f.forEach(x=>(x.cero||[]).forEach(z=>{if(cfg.soloCero&&z.accion==='mantener')return;filas.push([x.art,x.tags.join(', '),x.grupos.join(', '),Math.round(x.cons),Math.round(x.stock),z.mes,z.p,{cero:'Bajar a 0',reducir:'Reducir',mantener:'Mantener'}[z.accion],z.nuevo,z.r,Math.round(z.sSin),+z.cobSin.toFixed(1),z.prox?z.prox.lab:'ninguna',z.prox?z.prox.p:'',z.progHasta||'',z.cae?`bajo umbral en ${z.cae}`:'cubre hasta '+(z.progHasta||'el fin')]);}));}
   const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(filas);ws['!cols']=filas[0].map((h,i)=>({wch:i===0?60:16}));
   ws['!autofilter']={ref:XLSX.utils.encode_range({s:{r:0,c:0},e:{r:filas.length-1,c:filas[0].length-1}})};
-  XLSX.utils.book_append_sheet(wb,ws,cfg.vista==='ped'?'Pedido especial':'Situación');
+  XLSX.utils.book_append_sheet(wb,ws,cfg.vista==='ped'?'Pedido especial':cfg.vista==='cero'?'Bajar a 0':'Situación');
   const p=[['Parámetros'],['Evaluado hasta',fin],['Consumo base',{prom:`Promedio últimos ${cfg.n} meses con dato`,ant:'Mes anterior',carga:'Consumo base del archivo'}[cfg.base]],['Umbral mínimo (meses)',cfg.umbral],['Cobertura objetivo (meses)',cfg.obj],['Descuenta vencimientos',cfg.venc?'Sí':'No'],['Generado',new Date().toLocaleString('es-CL')]];
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(p),'Parámetros');
   XLSX.writeFile(wb,`Resumen_situacion_${R.fin.y}-${String(R.fin.m).padStart(2,'0')}.xlsx`);

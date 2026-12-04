@@ -223,6 +223,18 @@ async def main():
           const x=_resConsBase('ART A',c,hoy);cons_mensual={'ART A':mk(5,50),'ART B':mk(0,20)};resCalcular();const z=_resConsBase('ART B',c,hoy);
           c.base=b0;cons_mensual=bk;resCalcular();return{c:x.c,mes:x.antMes,vacio:MC[m]+' '+String(y).slice(2),cB:z.c}})()""")
         ok(r['c']==50 and r['mes']!=r['vacio'] and r['cB']==0,f'Resumen: «Mes anterior» salta el mes aún no ingresado (todo en 0), pero respeta un 0 real ({r})')
+        # Resumen → Bajar a 0: revisa la programación futura, no solo la ventana
+        r=await pg.evaluate("""(()=>{const h=new Date();const k0=h.getFullYear()*12+h.getMonth()+1;
+          const mk=(fn)=>{const a={};for(let k=k0;k<k0+12;k++){const y=Math.floor((k-1)/12),m=k-y*12;(a[y]=a[y]||{})[MESES[m-1]]=fn(k-k0);}return{años:a};};
+          const lots=[{stock:300,venc:'12/2035'}],cfg={umbral:1,venc:true};
+          const A=_resBajarCero(lots,100,mk(i=>i===1?200:0),cfg,k0,k0+2);
+          const B=_resBajarCero(lots,100,mk(i=>i>=1?100:0),cfg,k0,k0+2);
+          return{A:A.map(z=>[z.accion,z.sinPost,!!z.cae]),B:B.map(z=>z.accion)}})()""")
+        ok(r['A']==[['mantener',True,True]] and r['B'][0]=='cero',f'Resumen Bajar a 0: sin programación posterior → Mantener; con programación futura → Bajar a 0 ({r})')
+        await pg.evaluate("Object.assign(_resCfg(),{vista:'cero'});switchMode('arsenal');aSwitch('dash')"); await pg.wait_for_timeout(800)
+        t=await pg.evaluate("document.getElementById('res-tabla').innerText")
+        await pg.evaluate("Object.assign(_resCfg(),{vista:'sit'})")
+        ok('Sugerencia' in t,'Resumen: vista «Bajar a 0» se muestra')
         # Inventario valorizado: stock de las tres bodegas × valor unitario
         r=await pg.evaluate("""(()=>{costoMap['IBUPROFENO 400 MG COMPRIMIDO']=10;costoMap['INSULINA CRISTALINA 100 UI/ML SOLUCIÓN INYECTABLE']=1000;vistaGastoIVA='bruto';
           switchMode('analisis');anSwitch('gasto');verInventarioValorizado();const D=_ivDatos();const o=D.arts.find(x=>x.art==='IBUPROFENO 400 MG COMPRIMIDO');
