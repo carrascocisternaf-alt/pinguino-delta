@@ -250,6 +250,10 @@ async def main():
           const f=_pmmFiltradas();const okF=f.every(x=>x.sim[k].cob<1);pmmParam('arsenal','fm','');
           const tmp=el.dataset.tmp;const modo0=document.getElementById('a-masiva-tab-fofar').innerText.includes('Planilla editable');if(tmp)el.remove();return{n0,n1:f.length,okF,modo0,txt:(document.getElementById('pmm-tabla')||{innerText:'Stock fin*'}).innerText.includes('Stock fin'),modo:true}})()""")
         ok(r['n0']>0 and r['okF'] and r['n1']<=r['n0'] and r['txt'] and r['modo0'],f'Planilla mes a mes estándar: se genera sola y filtra por cobertura del mes ({r})')
+        await pg.evaluate("switchMode('arsenal');aSwitch('dash');resParam('vista','pmm')"); await pg.wait_for_timeout(800)
+        r=await pg.evaluate("({pmm:!!document.getElementById('res-pmm'),tabla:!!document.getElementById('pmm-tabla'),params:getComputedStyle(document.querySelector('#a-dash-content .res-params')).display})")
+        await pg.evaluate("resParam('vista','sit')")
+        ok(r['pmm'] and r['tabla'] and r['params']=='none',f'Resumen → 📋 Planilla mes a mes se muestra dentro del Resumen ({r})')
         # Inventario valorizado: stock de las tres bodegas × valor unitario
         r=await pg.evaluate("""(()=>{costoMap['IBUPROFENO 400 MG COMPRIMIDO']=10;costoMap['INSULINA CRISTALINA 100 UI/ML SOLUCIÓN INYECTABLE']=1000;vistaGastoIVA='bruto';
           switchMode('analisis');anSwitch('gasto');verInventarioValorizado();const D=_ivDatos();const o=D.arts.find(x=>x.art==='IBUPROFENO 400 MG COMPRIMIDO');
