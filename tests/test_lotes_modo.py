@@ -154,19 +154,28 @@ async def main():
         await pg.fill('#oc-f-num','1234-56-SE26'); await pg.fill('#view-oc .oc-fgrid input[list=oc-dl-prov]','LABORATORIO CHILE S.A.')
         await pg.fill('#view-oc .oc-f-art >> nth=0','PARACETAMOL 500 MG COMPRIMIDO'); await pg.fill('#view-oc .oc-ft tbody tr:nth-child(1) td:nth-child(2) input','1000')
         await pg.click('text=+ Agregar artículo'); await pg.fill('#view-oc .oc-f-art >> nth=1','IBUPROFENO 400 MG COMPRIMIDO'); await pg.fill('#view-oc .oc-ft tbody tr:nth-child(2) td:nth-child(2) input','500')
-        await pg.click('text=Guardar OC'); await pg.wait_for_timeout(1500)
+        await pg.click('text=Guardar OC')
+        for _ in range(60):  # el runner de GitHub es más lento: esperar a que llegue al servidor
+            if len(S.ocs)==1 and len(list(S.ocs.values())[0]['lineas'])==2: break
+            await pg.wait_for_timeout(250)
         ok(len(S.ocs)==1 and len(list(S.ocs.values())[0]['lineas'])==2,f'OC creada y guardada en el servidor ({len(S.ocs)})')
         ctx3,pg3,errs3=await pc(b,S)
         await pg3.goto('https://lotes.test/delta/'); await pg3.wait_for_timeout(9000)  # aplica lo publicado y recarga
         await pg3.evaluate("localStorage.setItem('pdn_clave','"+CLAVE+"');localStorage.setItem('pdn_por','Bodega')")
         await pg3.evaluate("switchMode('oc')"); await pg3.wait_for_timeout(1500)
         pub3=await pg3.evaluate("_lxPuedePublicar()")
-        await pg3.click('#view-oc .oc-head'); await pg3.wait_for_timeout(300)
+        await pg3.wait_for_selector('#view-oc .oc-head',timeout=30000)
+        await pg3.click('#view-oc .oc-head')
+        await pg3.wait_for_selector('#view-oc tr:has-text("PARACETAMOL") button.oc-eb',timeout=15000)
         await pg3.locator('#view-oc tr',has_text='PARACETAMOL').locator('button.oc-eb',has_text='OK').click(); await pg3.wait_for_timeout(1000)
         # al mismo tiempo Felipe informa quiebre en la otra línea (sin haber recargado)
         if not await pg.is_visible('#view-oc table.oc-t'): await pg.click('#view-oc .oc-head')
         await pg.wait_for_timeout(300)
-        await pg.locator('#view-oc tr',has_text='IBUPROFENO').locator('button.oc-eb',has_text='Informa quiebre').click(); await pg.wait_for_timeout(1000)
+        await pg.locator('#view-oc tr',has_text='IBUPROFENO').locator('button.oc-eb',has_text='Informa quiebre').click()
+        for _ in range(60):
+            L={l['art']:l for l in list(S.ocs.values())[0]['lineas']}
+            if L['PARACETAMOL 500 MG COMPRIMIDO'].get('estado')=='ok' and L['IBUPROFENO 400 MG COMPRIMIDO'].get('estado') not in (None,'','pend','pendiente'): break
+            await pg.wait_for_timeout(250)
         L={l['art']:l for l in list(S.ocs.values())[0]['lineas']}
         ok(L['PARACETAMOL 500 MG COMPRIMIDO']['estado']=='ok' and L['PARACETAMOL 500 MG COMPRIMIDO']['recib']==1000 and L['PARACETAMOL 500 MG COMPRIMIDO']['por']=='Bodega' and L['IBUPROFENO 400 MG COMPRIMIDO']['estado']=='quiebre',
            f"Dos personas marcan líneas distintas a la vez sin pisarse ({ {a:(l['estado'],l.get('por')) for a,l in L.items()} })")
@@ -176,7 +185,10 @@ async def main():
         ok('Informa quiebre' in t and 'Con quiebre' in t,'La bodeguera ve el quiebre que informó Felipe al actualizar')
         await pg3.click('#view-oc button.oc-prim >> text=Proceder cierre'); await pg3.wait_for_timeout(400)
         ok('Quedan 1 línea(s) sin OK' in await pg3.inner_text('#view-oc'),'Cierre con líneas sin OK pide confirmación')
-        await pg3.click('text=Confirmar cierre'); await pg3.wait_for_timeout(1000)
+        await pg3.click('text=Confirmar cierre')
+        for _ in range(60):
+            if list(S.ocs.values())[0].get('estado')=='cerrada': break
+            await pg3.wait_for_timeout(250)
         o=list(S.ocs.values())[0]
         ok(o['estado']=='cerrada' and o['cierre']['por']=='Bodega' and o['cierre']['pendientes']==1,f"OC cerrada con registro de quién ({o['estado']}, {o.get('cierre')})")
         ok(not errs3,f'PC de la bodeguera sin errores ({errs3})')

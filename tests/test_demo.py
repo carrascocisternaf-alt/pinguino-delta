@@ -92,7 +92,9 @@ async def main():
         r=await pg.evaluate("(()=>{const o=Object.values(OC.ocs)[0];return{n:Object.keys(OC.ocs).length,est:o.estado,l:o.lineas.map(l=>[l.estado,l.recib,l.cant]),provs:OC_PROVS_KITE.length}})()")
         ok(r['n']==1 and r['est']=='cerrada' and r['l']==[['ok',2000,2000]] and r['provs']>=70,f"Órdenes de compra: crear, marcar OK (recibido = pedido) y cerrar; {r['provs']} proveedores de Kite ({r})")
         await pg.click('text=+ Nueva OC'); await pg.fill('#oc-f-num','777-1-le26'); await pg.fill('#view-oc .oc-fgrid input[list=oc-dl-prov]','X'); await pg.fill('#view-oc .oc-f-art >> nth=0','A'); await pg.fill('#view-oc .oc-ft tbody tr:nth-child(1) td:nth-child(2) input','1')
-        await pg.click('text=Guardar OC'); await pg.wait_for_timeout(300)
+        await pg.click('text=Guardar OC')
+        try: await pg.wait_for_function("(document.getElementById('oc-f-msg')||{}).textContent&&document.getElementById('oc-f-msg').textContent.includes('Ya existe')",timeout=10000)
+        except Exception: pass
         ok('Ya existe la OC' in await pg.inner_text('#oc-f-msg'),'Órdenes de compra: no permite N° de OC repetido')
         await pg.click('#view-oc .oc-facc button >> text=Cancelar'); await pg.evaluate("switchMode('arsenal')")
         # ── Escenario F: Reposición SAPU ──
