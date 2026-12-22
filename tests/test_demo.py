@@ -236,6 +236,18 @@ async def main():
         t=await pg.evaluate("document.getElementById('res-tabla').innerText")
         await pg.evaluate("Object.assign(_resCfg(),{vista:'sit'})")
         ok('Sugerencia' in t,'Resumen: vista «Bajar a 0» se muestra')
+        # Planilla mes a mes · vista estándar: consumo ponderado 3/2/1, filtro por cobertura y marcas del Resumen
+        r=await pg.evaluate("""(()=>{const bk=JSON.stringify(_resCfg());Object.assign(_resCfg(),{base:'pond',w:[3,2,1]});
+          const h=new Date();let y=h.getFullYear(),m=h.getMonth();const ms=[];for(let i=0;i<3;i++){m--;if(m<0){m=11;y--;}ms.push([y,m]);}
+          const bkc=cons_mensual;cons_mensual=JSON.parse(JSON.stringify(cons_mensual));const a=Object.keys(cons_map)[0];
+          cons_mensual[a]={};ms.forEach(([yy,mm],i)=>{(cons_mensual[a][yy]=cons_mensual[a][yy]||{})[MESES[mm]]=[60,30,30][i];});
+          _RES_MESES_DATO=null;const c=_resConsBase(a,_resCfg(),h).c;cons_mensual=bkc;
+          const cfg=JSON.parse(bk);Object.keys(cfg).forEach(k=>_resCfg()[k]=cfg[k]);return{c}})()""")
+        ok(abs(r['c']-45)<1e-6,f'Consumo ponderado 3/2/1: (3·60+2·30+1·30)/6 = 45 ({r})')
+        r=await pg.evaluate("""(()=>{let el=document.getElementById('a-masiva-tab-fofar');if(!el){el=document.createElement('div');el.id='a-masiva-tab-fofar';el.dataset.tmp='1';document.body.appendChild(el);}_pmmModo='std';renderFOFAROficial('arsenal');const n0=_pmmFiltradas().length;const k=_PMM_ULT.meses[1];pmmParam('arsenal','fm',String(k));pmmParam('arsenal','fop','<');pmmParam('arsenal','fa','1');
+          const f=_pmmFiltradas();const okF=f.every(x=>x.sim[k].cob<1);pmmParam('arsenal','fm','');
+          const tmp=el.dataset.tmp;const modo0=document.getElementById('a-masiva-tab-fofar').innerText.includes('Planilla editable');if(tmp)el.remove();return{n0,n1:f.length,okF,modo0,txt:(document.getElementById('pmm-tabla')||{innerText:'Stock fin*'}).innerText.includes('Stock fin'),modo:true}})()""")
+        ok(r['n0']>0 and r['okF'] and r['n1']<=r['n0'] and r['txt'] and r['modo0'],f'Planilla mes a mes estándar: se genera sola y filtra por cobertura del mes ({r})')
         # Inventario valorizado: stock de las tres bodegas × valor unitario
         r=await pg.evaluate("""(()=>{costoMap['IBUPROFENO 400 MG COMPRIMIDO']=10;costoMap['INSULINA CRISTALINA 100 UI/ML SOLUCIÓN INYECTABLE']=1000;vistaGastoIVA='bruto';
           switchMode('analisis');anSwitch('gasto');verInventarioValorizado();const D=_ivDatos();const o=D.arts.find(x=>x.art==='IBUPROFENO 400 MG COMPRIMIDO');

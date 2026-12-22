@@ -7611,6 +7611,190 @@ function _ajusteMesAMesGuardarComoVigente(ctx,art,anio,mesNombre,valor){
   alert(`✓ Guardado: ${MN[MESES.indexOf(mesNombre)]} ${anio} de "${art}" queda con ${fmt(valor)} uds como ajuste manual de la programación vigente.`);
 }
 
+/* ══ 📋 PLANILLA MES A MES · VISTA ESTÁNDAR (dic-2026, a pedido de Felipe) ══
+   Se genera sola, sin escribir nada: stock actual + programación vigente (con
+   ajustes manuales) − consumo base, mes a mes, con el mismo motor del Resumen
+   (lotes FEFO y vencimientos). Por cada mes: Programado · Stock fin · Cobertura.
+   Comparte parámetros con Mi arsenal → Resumen (consumo base, umbral, cobertura
+   objetivo, vencimientos), así ambas vistas dan los mismos números, y marca en
+   la celda del mes las sugerencias del Resumen:
+     🔻 Bajar a 0 / reducir (misma regla, revisa toda la programación futura)
+     🛒 Pedido especial: primer mes bajo el umbral → cantidad para llegar a la
+        cobertura objetivo en ese mes.
+   Filtro por cobertura en un mes elegido: menor que, mayor que o entre.
+   La planilla editable anterior sigue disponible en «✏️ Planilla editable». */
+let _pmmModo='std';
+const _PMM={desde:0,hasta:null,q:'',grupo:'',prog:'todos',fm:'',fop:'<',fa:1,fb:2,sug:'todas'};
+let _PMM_ULT=null;
+function _pmmToggle(ctx){
+  const b=(m,l)=>`<button onclick="_pmmModo='${m}';renderFOFAROficial('${ctx}')" style="padding:7px 14px;border:1.5px solid ${_pmmModo===m?'var(--teal)':'var(--bdr)'};border-radius:20px;background:${_pmmModo===m?'var(--teal)':'#fff'};color:${_pmmModo===m?'#fff':'var(--ink2)'};cursor:pointer;font-family:DM Sans,sans-serif;font-size:12.5px;font-weight:600">${l}</button>`;
+  return `<div style="display:flex;gap:8px;align-items:center;margin-bottom:.9rem;flex-wrap:wrap">${b('std','📊 Vista estándar (automática)')}${b('edit','✏️ Planilla editable')}</div>`;
+}
+const _pmmLab=k=>{const y=Math.floor((k-1)/12),m=k-y*12;return MC[m-1]+' '+String(y).slice(2);};
+function _pmmSim(L0,c,pk,cfg,kIni,kEnd){
+  let L=L0.map(x=>({...x}));if(cfg.venc){L.forEach(x=>{if(x.k<kIni)x.q=0;});L=L.filter(x=>x.q>0);}
+  let falta=0;const out={};
+  for(let k=kIni;k<=kEnd;k++){
+    const p=pk[k]||0;if(p>0)L.push({q:p,k:Infinity});
+    L.sort((a,b)=>a.k-b.k);let r=c;for(const x of L){if(r<=0)break;const t=Math.min(x.q,r);x.q-=t;r-=t;}
+    falta+=r;let ven=0;if(cfg.venc)L.forEach(x=>{if(x.k===k&&x.q>0){ven+=x.q;x.q=0;}});L=L.filter(x=>x.q>0);
+    const s=L.reduce((a,x)=>a+x.q,0)-falta;
+    out[k]={p,s,ven,cob:c>0?s/c:(s>0?Infinity:null)};
+  }
+  return out;
+}
+function pmmCalcular(){
+  _RES_MESES_DATO=_resMesesConDato();
+  const cfg=_resCfg();const hoy=new Date();hoy.setHours(12,0,0,0);
+  const kIni=hoy.getFullYear()*12+hoy.getMonth()+1;
+  if(_PMM.hasta==null)_PMM.hasta=(hoy.getFullYear()+1)*12+12-kIni;
+  const kDesde=kIni+Math.max(0,_PMM.desde),kEnd=Math.max(kDesde,kIni+_PMM.hasta);
+  const meses=[];for(let k=kDesde;k<=kEnd;k++)meses.push(k);
+  let sapuSet=new Set();try{sapuSet=new Set(sapuItems().map(x=>normArt(x.nombre)));}catch(e){}
+  const grpDe={};Object.entries(gruposGasto||{}).forEach(([g,arr])=>(arr||[]).forEach(a=>{(grpDe[a]=grpDe[a]||[]).push(g);}));
+  const arts=new Set([...Object.keys(inv||{}),...Object.keys(cons_map||{}),...Object.keys(prog||{}),...Object.keys(progOverride||{})]);
+  const filas=[];
+  arts.forEach(a=>{
+    if(typeof ARTS_FIJOS_SET!=='undefined'&&!ARTS_FIJOS_SET.has(a)&&typeof ARTS!=='undefined'&&!ARTS.includes(a))return;
+    const lots=inv[a]||[];const stock=lots.reduce((s,l)=>s+(+l.stock||0),0);
+    const cb=_resConsBase(a,cfg,hoy);const c=cb.c;
+    const pd=progConOverride(prog[a],progOverride&&progOverride[a]);
+    const pk={};let tieneProg=false;
+    if(pd&&pd.años)Object.entries(pd.años).forEach(([yy,o])=>Object.entries(o||{}).forEach(([mm,v])=>{const i=MESES.indexOf(mm);if(i<0)return;const k=+yy*12+i+1;if(k<kIni)return;pk[k]=+v||0;if(+v>0)tieneProg=true;}));
+    if(!stock&&!c&&!tieneProg)return;
+    const L0=lots.map(l=>{const v=_repoFinVenc(l.venc);return{q:+l.stock||0,k:v.getFullYear()<9999?v.getFullYear()*12+v.getMonth()+1:Infinity};}).filter(x=>x.q>0);
+    const sim=_pmmSim(L0,c,pk,cfg,kIni,kEnd);
+    const marcas={};
+    // 🔻 bajar a 0 / reducir: misma regla del Resumen sobre todo el rango mostrado
+    (_resBajarCero(lots,c,pd,cfg,kIni,kEnd,null)||[]).forEach(z=>{if(z.accion!=='mantener'&&z.k>=kDesde&&z.k<=kEnd)(marcas[z.k]=marcas[z.k]||{}).cero=z;});
+    // 🛒 pedido especial: primer mes bajo el umbral
+    let ped=null;
+    if(c>0)for(let k=kIni;k<=kEnd;k++){if(sim[k].s<(cfg.umbral||0)*c-1e-9){ped={k,q:Math.max(0,Math.ceil((cfg.obj||0)*c-sim[k].s))};break;}}
+    if(ped&&ped.k>=kDesde)(marcas[ped.k]=marcas[ped.k]||{}).ped=ped;
+    const et=_resEtiquetas(a,sapuSet,grpDe);
+    filas.push({art:a,stock,c,fuente:cb.fuente,sim,marcas,ped,nCero:Object.values(marcas).filter(m=>m.cero).length,tieneProg,tags:et.tags,grupos:et.grupos});
+  });
+  _PMM_ULT={filas,meses,kIni,kEnd,cfg};
+  return _PMM_ULT;
+}
+function _pmmFiltradas(){
+  const R=_PMM_ULT;if(!R)return[];const t=normArt(_PMM.q||'').split(' ').filter(Boolean);
+  const fm=+_PMM.fm||0;
+  let f=R.filas.filter(x=>{
+    if(_PMM.prog==='con'&&!x.tieneProg)return false;if(_PMM.prog==='sin'&&x.tieneProg)return false;
+    if(_PMM.grupo){if(_PMM.grupo.startsWith('t:')){if(!x.tags.includes(_PMM.grupo.slice(2)))return false;}else if(!x.grupos.includes(_PMM.grupo.slice(2)))return false;}
+    if(t.length&&!t.every(w=>normArt(x.art).includes(w)))return false;
+    if(_PMM.sug==='alguna'&&!Object.keys(x.marcas).length)return false;
+    if(_PMM.sug==='cero'&&!x.nCero)return false;
+    if(_PMM.sug==='ped'&&!(x.ped&&x.ped.k<=R.kEnd))return false;
+    if(fm){const d=x.sim[fm];if(!d)return false;const cob=d.cob;
+      if(cob==null)return false;
+      if(_PMM.fop==='<'&&!(cob<+_PMM.fa))return false;
+      if(_PMM.fop==='>'&&!(cob>+_PMM.fa))return false;
+      if(_PMM.fop==='entre'){const lo=Math.min(+_PMM.fa,+_PMM.fb),hi=Math.max(+_PMM.fa,+_PMM.fb);if(!(cob>=lo&&cob<=hi))return false;}}
+    return true;});
+  if(fm)f.sort((a,b)=>{const ca=a.sim[fm].cob,cbb=b.sim[fm].cob;const va=ca==null?1e12:(ca===Infinity?1e11:ca),vb=cbb==null?1e12:(cbb===Infinity?1e11:cbb);return va-vb||a.art.localeCompare(b.art);});
+  else f.sort((a,b)=>a.art.localeCompare(b.art,'es'));
+  return f;
+}
+function pmmParam(ctx,k,v){
+  if(['base','n','umbral','obj','venc'].includes(k)){const c=_resCfg();c[k]=['n','umbral','obj'].includes(k)?(+v||0):(k==='venc'?!!v:v);_resGuardarCfg();pmmRender(ctx);return;}
+  if(k==='w'){const c=_resCfg();c.w=v;_resGuardarCfg();pmmRender(ctx);return;}
+  _PMM[k]=['desde','hasta'].includes(k)?(+v||0):v;
+  if(k==='q'||k==='fm'||k==='fop'||k==='fa'||k==='fb'||k==='sug'||k==='grupo'||k==='prog'){_pmmTabla();return;}
+  pmmRender(ctx);
+}
+function pmmRender(ctx){
+  const pre=ctx==='libre'?'l':'a';const el=document.getElementById(pre+'-masiva-tab-fofar');if(!el)return;
+  if(!Object.keys(inv||{}).length&&!Object.keys(cons_map||{}).length){el.innerHTML=_pmmToggle(ctx)+'<div class="ph" style="min-height:20vh"><h2>Carga tus archivos</h2><p>La planilla necesita al menos el consumo y el stock (inventario) de Mi arsenal.</p></div>';return;}
+  const R=pmmCalcular();const cfg=R.cfg;const f=R.filas;
+  const hoy=new Date();
+  const optMes=(sel,desdeK)=>Array.from({length:25},(_,i)=>i).filter(i=>desdeK==null||i>=desdeK).map(i=>{const k=R.kIni+i;return`<option value="${i}"${sel===i?' selected':''}>${_pmmLab(k)}${i===0?' (en curso)':''}</option>`;}).join('');
+  const sty='padding:6px 8px;border:1.5px solid var(--bdr);border-radius:var(--r);font-family:DM Sans,sans-serif;font-size:12.5px';
+  const lab=(t,inner)=>`<label style="display:flex;flex-direction:column;gap:3px;font-size:10.5px;font-weight:700;color:var(--ink3)">${t}${inner}</label>`;
+  const w=(cfg.w&&cfg.w.length===3)?cfg.w:[3,2,1];
+  const grupos=Object.keys(gruposGasto||{}).sort();
+  const nCero=f.reduce((n,x)=>n+x.nCero,0),nPed=f.filter(x=>x.ped&&x.ped.k>=R.meses[0]).length;
+  let h=_pmmToggle(ctx);
+  h+=`<p style="font-size:12.5px;color:var(--ink3);margin:0 0 .8rem">Se genera sola con <b>stock actual + programación vigente − consumo base</b>, mes a mes, con el mismo cálculo de <b>Mi arsenal → Resumen</b> (lotes por vencimiento). Los parámetros son los mismos del Resumen: lo que cambies aquí cambia allá.</p>`;
+  h+=`<div style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;padding:.7rem;background:var(--bg);border-radius:var(--r);margin-bottom:.6rem">
+    ${lab('Desde',`<select style="${sty}" onchange="pmmParam('${ctx}','desde',this.value)">${optMes(_PMM.desde)}</select>`)}
+    ${lab('Hasta',`<select style="${sty}" onchange="pmmParam('${ctx}','hasta',this.value)">${optMes(_PMM.hasta,_PMM.desde)}</select>`)}
+    ${lab('Consumo base',`<select style="${sty}" onchange="pmmParam('${ctx}','base',this.value)">${[['pond','Últimos 3 meses ponderado'],['prom','Promedio últimos N meses'],['ant','Mes anterior'],['carga','Consumo base del archivo']].map(([v,l])=>`<option value="${v}"${cfg.base===v?' selected':''}>${l}</option>`).join('')}</select>`)}
+    ${cfg.base==='prom'?lab('N meses',`<input type="number" min="1" max="24" value="${cfg.n}" style="${sty};width:70px" onchange="pmmParam('${ctx}','n',this.value)">`):''}
+    ${cfg.base==='pond'?lab('Pesos (reciente → antiguo)',`<span style="display:flex;gap:4px">${w.map((x,i)=>`<input type="number" min="0" step="1" value="${x}" title="${['Mes más reciente','Mes anterior a ese','Tercer mes hacia atrás'][i]}" style="${sty};width:56px" onchange="(function(v){const c=_resCfg();const ww=(c.w&&c.w.length===3?c.w:[3,2,1]).slice();ww[${i}]=+v||0;pmmParam('${ctx}','w',ww);})(this.value)">`).join('')}</span>`):''}
+    ${lab('Umbral mínimo (meses)',`<input type="number" min="0" step="0.5" value="${cfg.umbral}" style="${sty};width:80px" onchange="pmmParam('${ctx}','umbral',this.value)">`)}
+    ${lab('Cobertura objetivo pedido',`<input type="number" min="0" step="0.5" value="${cfg.obj}" style="${sty};width:80px" onchange="pmmParam('${ctx}','obj',this.value)">`)}
+    <label style="display:flex;gap:6px;align-items:center;font-size:12px;color:var(--ink2)"><input type="checkbox" ${cfg.venc?'checked':''} onchange="pmmParam('${ctx}','venc',this.checked)"> Descontar lotes que vencen</label>
+  </div>`;
+  h+=`<div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;padding:.7rem;border:1px solid var(--bdr2);border-radius:var(--r);margin-bottom:.6rem">
+    ${lab('Filtrar por cobertura en',`<select id="pmm-fm" style="${sty}" onchange="pmmParam('${ctx}','fm',this.value)"><option value="">— sin filtro —</option>${R.meses.map(k=>`<option value="${k}"${+_PMM.fm===k?' selected':''}>${_pmmLab(k)}</option>`).join('')}</select>`)}
+    ${lab('Condición',`<select style="${sty}" onchange="pmmParam('${ctx}','fop',this.value);document.getElementById('pmm-fb-w').style.display=this.value==='entre'?'':'none'">${[['<','menor que'],['>','mayor que'],['entre','entre']].map(([v,l])=>`<option value="${v}"${_PMM.fop===v?' selected':''}>${l}</option>`).join('')}</select>`)}
+    ${lab('Meses',`<span style="display:flex;gap:4px;align-items:center"><input type="number" step="0.5" value="${_PMM.fa}" style="${sty};width:70px" oninput="pmmParam('${ctx}','fa',this.value)"><span id="pmm-fb-w" style="display:${_PMM.fop==='entre'?'':'none'}">y <input type="number" step="0.5" value="${_PMM.fb}" style="${sty};width:70px" oninput="pmmParam('${ctx}','fb',this.value)"></span></span>`)}
+    ${lab('Sugerencias del Resumen',`<select style="${sty}" onchange="pmmParam('${ctx}','sug',this.value)">${[['todas','Todos los artículos'],['alguna','Con alguna sugerencia'],['cero','🔻 Bajar a 0 o reducir'],['ped','🛒 Pedido especial']].map(([v,l])=>`<option value="${v}"${_PMM.sug===v?' selected':''}>${l}</option>`).join('')}</select>`)}
+    ${lab('Etiqueta o grupo',`<select style="${sty}" onchange="pmmParam('${ctx}','grupo',this.value)"><option value="">Todos</option>${['SAPU','PM','CPU','FOFAR','IAAPS'].map(t=>`<option value="t:${t}"${_PMM.grupo==='t:'+t?' selected':''}>Etiqueta ${t}</option>`).join('')}${grupos.map(g=>`<option value="g:${_sapuEsc(g)}"${_PMM.grupo==='g:'+g?' selected':''}>Grupo ${_sapuEsc(g)}</option>`).join('')}</select>`)}
+    ${lab('Programación',`<select style="${sty}" onchange="pmmParam('${ctx}','prog',this.value)">${[['todos','Con y sin'],['con','Solo con programación'],['sin','Solo sin programación']].map(([v,l])=>`<option value="${v}"${_PMM.prog===v?' selected':''}>${l}</option>`).join('')}</select>`)}
+    ${lab('Buscar',`<input type="search" value="${_sapuEsc(_PMM.q)}" placeholder="Artículo…" style="${sty};min-width:180px" oninput="pmmParam('${ctx}','q',this.value)">`)}
+    <button onclick="pmmExcel()" style="padding:8px 14px;border:none;border-radius:var(--r);background:var(--navy);color:#fff;cursor:pointer;font-family:DM Sans,sans-serif;font-size:12.5px;font-weight:600">⬇ Excel</button>
+  </div>`;
+  h+=`<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--ink2);margin-bottom:.5rem;align-items:center">
+    <span><b>${nCero}</b> mes(es) para 🔻 bajar a 0 o reducir</span><span><b>${nPed}</b> artículo(s) con 🛒 pedido especial</span>
+    <span style="display:inline-flex;gap:6px;align-items:center">Cobertura: <span class="pmm-sw" style="background:#FDE2E3"></span>quiebre <span class="pmm-sw" style="background:#FFE9C7"></span>bajo ${_resF1(cfg.umbral)} m <span class="pmm-sw" style="background:#E3F3EA"></span>OK <span class="pmm-sw" style="background:#E1ECFA"></span>sobre ${_pmmCmax()} m (cobertura máxima de Reprogramar todo)</span>
+    <span id="pmm-n" style="margin-left:auto;color:var(--ink3)"></span></div>
+  <div id="pmm-tabla"></div>
+  <div style="font-size:11px;color:var(--ink3);margin-top:.5rem">🔻 = ingreso programado que se puede bajar a 0 (o reducir a la cantidad indicada) sin quedar bajo el umbral en ningún mes posterior, revisando toda la programación futura cargada. 🛒 = primer mes bajo el umbral; la cantidad lleva la cobertura de ese mes al objetivo. Desde ese mes la proyección sigue sin el pedido.</div>`;
+  el.innerHTML=h;
+  _pmmTabla();
+}
+function _pmmCmax(){return parseFloat(document.getElementById('a-masiva-cmax')?.value)||4;}
+function _pmmTabla(){
+  const el=document.getElementById('pmm-tabla');const R=_PMM_ULT;if(!el||!R)return;
+  const cfg=R.cfg,f=_pmmFiltradas(),cmax=_pmmCmax(),fm=+_PMM.fm||0;
+  const N=v=>v==null||!isFinite(v)?'—':Math.round(v).toLocaleString('es-CL');
+  const col=d=>{if(d.cob==null)return'';if(d.s<0||d.cob<0)return'#FDE2E3';if(d.cob<cfg.umbral)return'#FFE9C7';if(d.cob>cmax)return'#E1ECFA';return'#E3F3EA';};
+  const th='position:sticky;top:0;background:#3F5566;color:#fff;z-index:2;padding:.4rem .5rem;font-size:10.5px;font-weight:600;border-left:1px solid rgba(255,255,255,.18)';
+  const th2='position:sticky;top:29px;background:#5B6B7D;color:#fff;z-index:2;padding:.25rem .4rem;font-size:9.5px;font-weight:600;border-left:1px solid rgba(255,255,255,.15)';
+  let h=`<div style="overflow:auto;max-height:640px;border:1px solid var(--bdr2);border-radius:var(--r)"><table style="border-collapse:collapse;font-size:11.5px;white-space:nowrap"><thead><tr>
+    <th rowspan="2" style="${th};left:0;z-index:4;text-align:left;min-width:240px">Artículo</th><th rowspan="2" style="${th}">Stock<br>actual</th><th rowspan="2" style="${th}">Consumo<br>base</th>
+    ${R.meses.map(k=>`<th colspan="3" style="${th};${k===fm?'background:#0E7470':''}">${_pmmLab(k)}</th>`).join('')}</tr><tr>
+    ${R.meses.map(k=>`<th style="${th2};${k===fm?'background:#1CAFAA':''}">Prog.</th><th style="${th2};${k===fm?'background:#1CAFAA':''}">Stock fin</th><th style="${th2};${k===fm?'background:#1CAFAA':''}">Cob.</th>`).join('')}</tr></thead><tbody>`;
+  f.forEach((x,i)=>{
+    const bg=i%2?'#fff':'#F7FAFA';
+    h+=`<tr style="background:${bg}"><td style="position:sticky;left:0;background:${bg};z-index:1;padding:.3rem .6rem;max-width:300px;overflow:hidden;text-overflow:ellipsis;border-right:1px solid var(--bdr2)" title="${_sapuEsc(x.art)}">${_sapuEsc(x.art)}${x.tags.length?` <span style="font-size:9.5px;color:var(--ink3)">${x.tags.join('·')}</span>`:''}</td>
+      <td style="text-align:right;padding:.3rem .5rem">${N(x.stock)}</td><td style="text-align:right;padding:.3rem .5rem" title="${_sapuEsc(x.fuente)}">${N(x.c)}</td>`;
+    R.meses.forEach(k=>{const d=x.sim[k];const m=x.marcas[k]||{};
+      let pc=d.p?N(d.p):'<span style="color:var(--bdr)">·</span>';
+      if(m.cero)pc+=`<div style="font-size:9.5px;font-weight:700;color:#1F5FA8" title="${m.cero.accion==='cero'?'Se puede bajar a 0':'Se puede reducir'} sin quedar bajo el umbral después">🔻 ${m.cero.accion==='cero'?'→ 0':'→ '+N(m.cero.nuevo)}</div>`;
+      if(m.ped)pc+=`<div style="font-size:9.5px;font-weight:700;color:#B4530A" title="Pedido especial para llegar a ${_resF1(cfg.obj)} meses">🛒 +${N(m.ped.q)}</div>`;
+      const bl=k===fm?'border-left:2px solid var(--teal)':'border-left:1px solid var(--bdr2)';
+      h+=`<td style="text-align:right;padding:.3rem .45rem;${bl}">${pc}</td><td style="text-align:right;padding:.3rem .45rem;color:${d.s<0?'var(--red)':'inherit'}">${N(d.s)}${d.ven?`<div style="font-size:9px;color:var(--ink3)">vence ${N(d.ven)}</div>`:''}</td><td style="text-align:right;padding:.3rem .45rem;font-weight:600;background:${col(d)}">${d.cob==null?'—':d.cob===Infinity?'∞':_resF1(d.cob)}</td>`;});
+    h+='</tr>';
+  });
+  if(!f.length)h+=`<tr><td colspan="${3+R.meses.length*3}" style="padding:1rem;text-align:center;color:var(--ink3)">Ningún artículo cumple los filtros.</td></tr>`;
+  h+='</tbody></table></div>';
+  el.innerHTML=h;
+  const n=document.getElementById('pmm-n');if(n)n.textContent=`${f.length} de ${R.filas.length} artículos · ${R.meses.length} meses`;
+}
+function pmmExcel(){
+  const R=_PMM_ULT;if(!R)return;const cfg=R.cfg;const f=_pmmFiltradas();
+  const r1=['Artículo','Etiquetas','Grupos','Stock actual','Consumo base','Fuente consumo'],r2=['','','','','',''];
+  R.meses.forEach(k=>{r1.push(_pmmLab(k),'','','');r2.push('Programado','Stock fin','Meses cubiertos','Sugerencia');});
+  const filas=[r1,r2];
+  f.forEach(x=>{const row=[x.art,x.tags.join(', '),x.grupos.join(', '),Math.round(x.stock),Math.round(x.c),x.fuente];
+    R.meses.forEach(k=>{const d=x.sim[k],m=x.marcas[k]||{};const sg=[];if(m.cero)sg.push(m.cero.accion==='cero'?'Bajar a 0':'Reducir a '+m.cero.nuevo);if(m.ped)sg.push('Pedido especial +'+m.ped.q);
+      row.push(d.p||0,Math.round(d.s),d.cob==null?'':d.cob===Infinity?'∞':+d.cob.toFixed(1),sg.join(' · '));});
+    filas.push(row);});
+  const ws=XLSX.utils.aoa_to_sheet(filas);
+  ws['!merges']=R.meses.map((k,i)=>({s:{r:0,c:6+i*4},e:{r:0,c:9+i*4}}));
+  ws['!cols']=[{wch:55},{wch:14},{wch:14},{wch:11},{wch:11},{wch:14}].concat(R.meses.flatMap(()=>[{wch:10},{wch:10},{wch:9},{wch:18}]));
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Planilla mes a mes');
+  const w=(cfg.w&&cfg.w.length===3)?cfg.w:[3,2,1];
+  const p=[['Parámetros'],['Consumo base',{pond:`Últimos 3 meses ponderado (${w.join('/')})`,prom:`Promedio últimos ${cfg.n} meses`,ant:'Mes anterior',carga:'Consumo base del archivo'}[cfg.base]],['Umbral mínimo (meses)',cfg.umbral],['Cobertura objetivo (meses)',cfg.obj],['Descuenta vencimientos',cfg.venc?'Sí':'No'],
+    ['Filtro de cobertura',_PMM.fm?`${_pmmLab(+_PMM.fm)} ${_PMM.fop==='entre'?`entre ${_PMM.fa} y ${_PMM.fb}`:_PMM.fop+' '+_PMM.fa} meses`:'—'],['Generado',new Date().toLocaleString('es-CL')]];
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(p),'Parámetros');
+  XLSX.writeFile(wb,`Planilla_mes_a_mes_${_pmmLab(R.meses[0]).replace(' ','')}-${_pmmLab(R.meses[R.meses.length-1]).replace(' ','')}.xlsx`);
+}
+
 /* ══ 📋 PLANILLA MES A MES (a pedido de Felipe, ago-2026) ══
    Mismo formato de la planilla oficial FOFAR que compartió como
    modelo (mes + "meses cubiertos" al lado, para todos los artículos,
@@ -7639,6 +7823,7 @@ function renderFOFAROficial(ctx){
     el.innerHTML='<div class="ph" style="min-height:20vh"><h2>Esta vista es solo para Arsenal</h2><p>Las etiquetas PM/CPU/FOFAR/IAAPS no existen en Modo Libre.</p></div>';
     return;
   }
+  if(_pmmModo==='std'){pmmRender(ctx);return;}
   if(!window._fofarManualData)window._fofarManualData={};
   if(!window._fofarManualData[ctx])window._fofarManualData[ctx]={};
   if(!window._fofarParamsPorArticulo)window._fofarParamsPorArticulo={arsenal:{},libre:{}};
@@ -7759,7 +7944,7 @@ function _renderTablaFOFAR(ctx){
   h+=`<div style="font-size:11px;color:var(--ink3);margin-bottom:.8rem">Mostrando ${arts.length} artículo(s) · ${rango.length} mes(es), de ${MN[_fofarDesde.mes-1]} ${_fofarDesde.anio} a ${MN[_fofarHasta.mes-1]} ${_fofarHasta.anio}</div>`;
   if(!arts.length||!rango.length){
     h+='<div class="ph" style="min-height:15vh"><h2>Sin datos que mostrar</h2><p>Ningún artículo calza con el filtro/búsqueda actual, o el rango de meses está vacío.</p></div>';
-    el.innerHTML=h;
+    el.innerHTML=_pmmToggle(ctx)+h;
     return;
   }
   h+=`<div style="display:flex;gap:8px;margin-bottom:1rem">
@@ -7777,7 +7962,7 @@ function _renderTablaFOFAR(ctx){
   h+='</tr></thead><tbody id="fofar-tbody">';
   arts.forEach((art,idx)=>{h+=_fofarFilaHTML(ctx,art,idx,rango);});
   h+='</tbody></table></div>';
-  el.innerHTML=h;
+  el.innerHTML=_pmmToggle(ctx)+h;
 }
 /* Fila de un artículo (separada de _renderTablaFOFAR para poder
    refrescar SOLO esa fila cuando se edita una celda -- a pedido de
@@ -19213,6 +19398,7 @@ body{background:radial-gradient(1200px 600px at 100% -10%,rgba(28,175,170,.06),t
 #a-view-dash .res-tabs button.on{background:var(--navy);border-color:var(--navy);color:#fff}
 #a-view-dash .res-nota{font-size:12px;color:var(--ink2);margin:.2rem 0 .6rem}
 #a-view-dash .res-tw{overflow:auto;max-height:calc(100vh - 230px);border:1px solid var(--bdr2);border-radius:10px;background:#fff}
+#a-masiva-tab-fofar .pmm-sw{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid rgba(0,0,0,.12);vertical-align:-2px}
 #a-view-dash table.res-t{width:100%;border-collapse:collapse;font-size:12.5px}
 #a-view-dash table.res-t th{position:sticky;top:0;z-index:2;background:var(--navy);color:#fff;font-size:11px;font-weight:600;text-align:left;padding:.5rem .55rem;white-space:normal;line-height:1.25;vertical-align:bottom;min-width:62px}
 #a-view-dash table.res-t th:first-child{left:0;z-index:3}
@@ -21145,7 +21331,7 @@ function _sapuSyncPaso(p){
    - Meses cubiertos = stock esperado / consumo base. Alerta bajo el umbral.
    - Pedido especial (sin reprogramar) = lo que falta para llegar a la cobertura
      objetivo al cierre del período con lo que ya está programado. */
-const RES_DEF={meses:0,base:'prom',n:3,umbral:1,obj:2,venc:true,prog:'todos',grupo:'',origen:'',q:'',solo:false,soloCero:true,mesCero:1,vista:'sit',orden:'cob',dir:1};
+const RES_DEF={meses:0,base:'prom',n:3,umbral:1,obj:2,venc:true,prog:'todos',grupo:'',origen:'',q:'',solo:false,soloCero:true,mesCero:1,w:[3,2,1],vista:'sit',orden:'cob',dir:1};
 let RES=null,RES_ULT=null;
 function _resCfg(){if(!RES){let g=null;try{g=JSON.parse(localStorage.getItem('pd_res')||'null');}catch(e){}RES=Object.assign({},RES_DEF,g||{});RES.q='';}return RES;}
 function _resGuardarCfg(){try{const c=Object.assign({},RES);delete c.q;localStorage.setItem('pd_res',JSON.stringify(c));}catch(e){}}
@@ -21174,13 +21360,17 @@ function _resConsBase(a,cfg,hoy){
   // meses cerrados (anteriores al mes en curso), del más reciente hacia atrás
   const vals=[];let ant=null,antMes=null;
   if(h){let y=hoy.getFullYear(),m=hoy.getMonth();// m = índice 0..11 del mes en curso → partimos del anterior
-    for(let k=0;k<36&&vals.length<Math.max(1,cfg.n);k++){m--;if(m<0){m=11;y--;}const v=h[y]&&h[y][MESES[m]];if(v===undefined||v===null||v==='')continue;
+    for(let k=0;k<36&&vals.length<Math.max(1,cfg.base==='pond'?3:cfg.n);k++){m--;if(m<0){m=11;y--;}const v=h[y]&&h[y][MESES[m]];if(v===undefined||v===null||v==='')continue;
       if(_RES_MESES_DATO&&!_RES_MESES_DATO.has(y*12+m))continue; // mes aún no cargado en la planilla (toda la columna en 0)
       if(ant===null){ant=+v||0;antMes=MC[m]+' '+String(y).slice(2);}vals.push(+v||0);}
   }
   let c,fuente;
   if(cfg.base==='ant'&&ant!==null){c=ant;fuente='mes anterior';}
   else if(cfg.base==='prom'&&vals.length){c=vals.reduce((s,x)=>s+x,0)/vals.length;fuente=`prom. ${vals.length} m`;}
+  else if(cfg.base==='pond'&&vals.length){
+    // últimos 3 meses con dato, ponderados (más peso al más reciente; 3/2/1 por defecto, editable)
+    const w=(cfg.w&&cfg.w.length===3?cfg.w:[3,2,1]).slice(0,vals.length);const sw=w.reduce((a,x)=>a+(+x||0),0);
+    c=sw>0?vals.reduce((a,x,i)=>a+x*(+w[i]||0),0)/sw:vals.reduce((a,x)=>a+x,0)/vals.length;fuente=`pond. ${w.join('/')}`;}
   else{c=base;fuente='base cargada';}
   return{c,ant,antMes,fuente};
 }
@@ -21348,7 +21538,7 @@ function resRender(){
   el.innerHTML=`
   <div class="res-params">
     <label>Evaluar hasta (fin de mes)<select onchange="resParam('meses',this.value)">${mesesOpt}</select></label>
-    <label>Consumo base${sel('res-base','base',[['prom','Promedio últimos N meses'],['ant','Mes anterior'],['carga','Consumo base del archivo']])}</label>
+    <label>Consumo base${sel('res-base','base',[['prom','Promedio últimos N meses'],['pond','Últimos 3 meses ponderado (3/2/1)'],['ant','Mes anterior'],['carga','Consumo base del archivo']])}</label>
     <label>N meses<input type="number" min="1" max="24" value="${cfg.n}" onchange="resParam('n',this.value)" ${cfg.base!=='prom'?'disabled':''}></label>
     <label>Umbral mínimo (meses)<input type="number" min="0" step="0.5" value="${cfg.umbral}" onchange="resParam('umbral',this.value)"></label>
     <label>Cobertura objetivo pedido (meses)<input type="number" min="0" step="0.5" value="${cfg.obj}" onchange="resParam('obj',this.value)"></label>
@@ -21387,7 +21577,7 @@ function resExcel(){
   const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(filas);ws['!cols']=filas[0].map((h,i)=>({wch:i===0?60:16}));
   ws['!autofilter']={ref:XLSX.utils.encode_range({s:{r:0,c:0},e:{r:filas.length-1,c:filas[0].length-1}})};
   XLSX.utils.book_append_sheet(wb,ws,cfg.vista==='ped'?'Pedido especial':cfg.vista==='cero'?'Bajar a 0':'Situación');
-  const p=[['Parámetros'],['Evaluado hasta',fin],['Consumo base',{prom:`Promedio últimos ${cfg.n} meses con dato`,ant:'Mes anterior',carga:'Consumo base del archivo'}[cfg.base]],['Umbral mínimo (meses)',cfg.umbral],['Cobertura objetivo (meses)',cfg.obj],['Descuenta vencimientos',cfg.venc?'Sí':'No'],['Generado',new Date().toLocaleString('es-CL')]];
+  const p=[['Parámetros'],['Evaluado hasta',fin],['Consumo base',{prom:`Promedio últimos ${cfg.n} meses con dato`,pond:`Últimos 3 meses ponderado (${(cfg.w||[3,2,1]).join('/')})`,ant:'Mes anterior',carga:'Consumo base del archivo'}[cfg.base]],['Umbral mínimo (meses)',cfg.umbral],['Cobertura objetivo (meses)',cfg.obj],['Descuenta vencimientos',cfg.venc?'Sí':'No'],['Generado',new Date().toLocaleString('es-CL')]];
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(p),'Parámetros');
   XLSX.writeFile(wb,`Resumen_situacion_${R.fin.y}-${String(R.fin.m).padStart(2,'0')}.xlsx`);
 }
