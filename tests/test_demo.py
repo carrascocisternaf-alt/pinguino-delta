@@ -65,6 +65,15 @@ async def main():
           const malas=F.filter(f=>f.antes).filter(f=>{const d=R.find(x=>x.art===f.art).filaAnual[f.anio][MESES[f.mesNum-1]];return d.esFuturo||!(f.cobSin>parseFloat(document.getElementById('a-masiva-cmax').value));});
           return{antes:F.filter(f=>f.antes).length,meses:[...new Set(F.filter(f=>f.antes).map(f=>f.mes+' '+f.anio))],malas:malas.length,despues:F.filter(f=>!f.antes&&(f.anio*12+f.mesNum)<2027*12+2).length}})()""")
         ok(r['antes']>0 and 'Enero 2027' in r['meses'] and r['malas']==0 and r['despues']==0,f"Bajar a cero: meses antes de reprogramar (Nov–Ene) con cobertura sin el ingreso sobre el máximo ({r})")
+        # Solo CENABAST: solo meses desde el inicio elegido + riesgo con lo vigente (antes/después de reprogramar)
+        r=await pg.evaluate("""(()=>{masivaSwitchTab('arsenal','cenabast');const D=window._masivaCenabastSSRes;if(!D)return{sin:true};
+          const t=document.getElementById('a-masiva-tab-cenabast').innerText;const kR=2027*12+2;
+          const malos=D.filas.filter(f=>f.riesgo&&f.riesgo.antes&&!(f.riesgo.antes.k<kR)).length;
+          return{n:D.filas.length,primero:D.meses[0].lab,pasado:/Ene 26|Oct 26/.test(t),conRiesgo:D.filas.every(f=>f.riesgo),malos,txt:t.includes('Riesgo antes de reprogramar')||t.includes('RIESGO ANTES DE REPROGRAMAR')}})()""")
+        ok(not r.get('sin') and r['primero']=='Nov 26' and not r['pasado'] and r['conRiesgo'] and r['malos']==0 and r['txt'],f'Solo CENABAST: meses desde Nov 26 y riesgo antes/después de reprogramar ({r})')
+        r=await pg.evaluate("""(()=>{const a=Object.keys(cons_mensual).find(k=>{const h=cons_mensual[k];return h[2026]&&h[2026].septiembre>0&&h[2026].agosto>0&&h[2026].julio>0;});const h=cons_mensual[a][2026];
+          return{v:_promPond3(a,cons_mensual),e:(3*h.septiembre+2*h.agosto+h.julio)/6}})()""")
+        ok(r['v'] is not None and abs(r['v']-r['e'])<1e-6,f'Reprogramar todo: «últimos 3 meses ponderado» = (3·sep+2·ago+1·jul)/6 ({r})')
         # Resumen (situación actual sin reprogramar)
         r=await pg.evaluate("""(()=>{localStorage.removeItem('pd_res');RES=null;aSwitch('dash');resParam('meses',2);const R=RES_ULT,c=_resCfg();
           const x=R.filas.find(f=>f.art==='PARACETAMOL 500 MG COMPRIMIDO');

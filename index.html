@@ -728,6 +728,7 @@ table.xls td.xn{text-align:right;font-variant-numeric:tabular-nums}
           <select id="a-masiva-fuente" style="width:100%;padding:7px 8px;border:1.5px solid var(--bdr);border-radius:var(--r);font-family:DM Sans,sans-serif;font-size:13px" title="Aplica a TODOS los artículos de esta reprogramación (macro). Si un artículo no tiene suficiente historial real, cae automáticamente al consumo promedio para ese artículo — se avisa cuántos.">
             <option value="promedio">Consumo promedio (actual)</option>
             <option value="real3">Consumo real — últimos 3 meses</option>
+            <option value="pond3">⚖️ Últimos 3 meses ponderado (3/2/1, reciente pesa más)</option>
             <option value="real6">Consumo real — últimos 6 meses</option>
             <option value="real12">Consumo real — últimos 12 meses</option>
             <option value="ponderado">🔮 Consumo ponderado (todo el historial, reciente pesa más)</option>
@@ -1045,6 +1046,7 @@ function visSwitchSubTab(sub){
           <select id="l-masiva-fuente" style="width:100%;padding:7px 8px;border:1.5px solid var(--bdr);border-radius:var(--r);font-family:DM Sans,sans-serif;font-size:13px" title="Aplica a TODOS los artículos de esta reprogramación (macro). Si un artículo no tiene suficiente historial real, cae automáticamente al consumo promedio para ese artículo.">
             <option value="promedio">Consumo promedio (actual)</option>
             <option value="real3">Consumo real — últimos 3 meses</option>
+            <option value="pond3">⚖️ Últimos 3 meses ponderado (3/2/1, reciente pesa más)</option>
             <option value="real6">Consumo real — últimos 6 meses</option>
             <option value="real12">Consumo real — últimos 12 meses</option>
             <option value="ponderado">🔮 Consumo ponderado (todo el historial, reciente pesa más)</option>
@@ -3041,6 +3043,7 @@ function visSwitchSubTab(sub){
         <select id="ss-fuente" style="width:100%;padding:7px 8px;border:1.5px solid var(--bdr);border-radius:var(--r);font-family:DM Sans,sans-serif;font-size:13px" title="Aplica a TODOS los artículos de esta reprogramación (macro). Si un artículo no tiene suficiente historial real, cae automáticamente al consumo cargado en ssCons para ese artículo.">
           <option value="promedio">Consumo cargado (actual)</option>
           <option value="real3">Consumo real — últimos 3 meses</option>
+            <option value="pond3">⚖️ Últimos 3 meses ponderado (3/2/1, reciente pesa más)</option>
           <option value="real6">Consumo real — últimos 6 meses</option>
           <option value="real12">Consumo real — últimos 12 meses</option>
           <option value="ponderado">🔮 Consumo ponderado (todo el historial, reciente pesa más)</option>
@@ -6540,6 +6543,13 @@ function calcularMasiva(ctx){
   // Consumo ponderado (opción avanzada, a pedido de Felipe, ago-2026)
   // -- mismo criterio de "caída automática al promedio general" si un
   // artículo no tiene suficiente historial para calcularlo.
+  if(fuente==='pond3'){
+    _allArts.forEach(a=>{
+      const pp=_promPond3(a,histMapMasiva);
+      if(pp!==null&&pp>0){cMap[a]=pp;conVentanaReal++;}
+      else if(cMap[a]>0)sinHistorialVentana++;
+    });
+  }
   if(fuente==='ponderado'){
     _allArts.forEach(a=>{
       const promPond=_promedioPonderado(a,histMapMasiva);
@@ -6655,7 +6665,7 @@ function calcularMasiva(ctx){
       }
       try{
         window._masivaResult=resultados;
-        renderMasiva(resultados,ctx,{m0Reprog,m0Ini,a0,errores,usarEstacMasiva,sinHistorialEstac,conEnvase,conAjusteManual,conXYZCobertura,ventanaReal,conVentanaReal,sinHistorialVentana});
+        renderMasiva(resultados,ctx,{m0Reprog,m0Ini,a0,errores,usarEstacMasiva,sinHistorialEstac,conEnvase,conAjusteManual,conXYZCobertura,ventanaReal,conVentanaReal,sinHistorialVentana,fuente});
       }catch(e){
         el.innerHTML='<div style="padding:2rem;color:var(--red);font-size:12px;font-family:monospace;background:#fff3f3;border-radius:8px"><strong>Error en renderMasiva:</strong><br>'+e.message+'<br><pre>'+e.stack+'</pre></div>';
       }
@@ -6748,6 +6758,12 @@ function renderMasiva(res,ctx,opts){
   if(opts&&opts.conXYZCobertura){
     h+=`<div style="background:#F7EAF5;border:1px solid #A12895;border-radius:var(--r);padding:.6rem .9rem;margin-bottom:.9rem;font-size:12.5px;color:#7D1F73">
       📐 ${opts.conXYZCobertura} artículo(s) usaron cobertura mínima según su clase XYZ (en vez del cmin fijo) — revisa la Matriz ABC-XYZ para ver el detalle de cada uno.
+    </div>`;
+  }
+  if(opts&&opts.fuente==='pond3'){
+    const w=(_resCfg().w&&_resCfg().w.length===3)?_resCfg().w:[3,2,1];
+    h+=`<div style="background:#E8F7F6;border:1px solid #1CAFAA;border-radius:var(--r);padding:.6rem .9rem;margin-bottom:.9rem;font-size:12.5px;color:#0D4A80">
+      ⚖️ Consumo base: <strong>últimos 3 meses ponderado (${w.join('/')})</strong>, el más reciente pesa más; se saltan los meses aún no ingresados — ${opts.conVentanaReal||0} artículo(s) lo usaron${opts.sinHistorialVentana?`, ${opts.sinHistorialVentana} sin historial suficiente usan el promedio general`:''}. Los pesos se cambian en Mi arsenal → Resumen.
     </div>`;
   }
   if(opts&&opts.ventanaReal){
@@ -6932,6 +6948,35 @@ function masivaSwitchTab(ctx,tab){
    Solo aplica a Arsenal (Modo Libre no tiene concepto de origen
    CENABAST). Una fila de "Ajuste propuesto" solo aparece si difiere de
    la vigente en al menos un mes — igual criterio que en SS. */
+/* Riesgo de quiebre por artículo CENABAST (dic-2026, a pedido de Felipe):
+   proyecta SOLO lo vigente (sin la reprogramación propuesta, mismo motor con
+   soloRealista) y marca el primer mes en quiebre o bajo la cobertura mínima,
+   distinguiendo si cae ANTES del «Mes inicio reprogramar» (meses ya
+   comprometidos que no se pueden modificar → pedido especial) o después
+   (lo corrige la reprogramación). También revisa si el ajuste propuesto deja
+   algún mes futuro bajo el mínimo. */
+function _cenRiesgo(r){
+  const p=window._masivaParamsPorArticulo?.arsenal?.[r.art];if(!p)return null;
+  let vig;try{vig=simularArticulo(r.art,p.cons,p.m0,p.a0,p.cminArt,p.cmaxArt,p.lots,p.aFin,p.mults,null,p.pMapArt,p.m0Reprog,p.envaseArt,true,null,p.capacidadMaxima).res;}catch(e){return null;}
+  const lab=x=>MC[x.mn-1]+' '+String(x.an).slice(2);
+  const cmin=p.cminArt;
+  let quiebre=null,bajo=null,antes=null;const porMes={};
+  for(const x of vig){
+    if(x.sinConsumo||!(x.cons>0))continue;
+    const falta=Math.max(0,x.cons-(x.cr||0));
+    const q=falta>0.5,b=x.cob<cmin;
+    porMes[x.an*12+x.mn]={q,b,cob:x.cob,sf:x.sf};
+    if(q&&!quiebre)quiebre={lab:lab(x),k:x.an*12+x.mn,falta:Math.round(falta)};
+    if(b&&!bajo)bajo={lab:lab(x),k:x.an*12+x.mn,cob:x.cob};
+    if((q||b)&&!antes&&x.esFuturo===false)antes={lab:lab(x),tipo:q?'quiebre':'bajo',k:x.an*12+x.mn,ped:Math.max(0,Math.ceil(cmin*x.cons-x.sf+falta))};
+  }
+  // con el ajuste propuesto: meses futuros que siguen bajo el mínimo
+  let propBajo=null;
+  Object.keys(r.filaAnual).map(Number).sort().forEach(an=>MESES.forEach((m,mi)=>{const d=r.filaAnual[an][m];if(!d||propBajo||d.esFuturo===false||!(d.cons>0))return;if(d.cob<cmin)propBajo={lab:MC[mi]+' '+String(an).slice(2)};}));
+  const nivel=antes?3:quiebre?2:bajo?1:0;
+  return{quiebre,bajo,antes,propBajo,porMes,nivel,cmin};
+}
+let _cenFiltro='todos';
 function renderMasivaCenabastSS(ctx){
   const pre=ctx==='libre'?'l':'a';
   const el=document.getElementById(pre+'-masiva-tab-cenabast');
@@ -6950,78 +6995,87 @@ function renderMasivaCenabastSS(ctx){
     el.innerHTML='<div class="ph" style="min-height:20vh"><h2>Sin artículos CENABAST en este resultado</h2><p>Ningún artículo de la reprogramación actual tiene origen CENABAST cargado.</p></div>';
     return;
   }
-  const años=[...new Set(resCenabast.flatMap(r=>Object.keys(r.filaAnual).map(Number)))].sort();
+  // Solo los meses simulados (desde el mes de inicio elegido): antes se
+  // mostraban los 12 meses de cada año, incluidos los ya pasados, vacíos.
+  const kSet=new Set();resCenabast.forEach(r=>Object.keys(r.filaAnual).forEach(an=>Object.keys(r.filaAnual[an]).forEach(m=>{const i=MESES.indexOf(m);if(i>=0)kSet.add(+an*12+i+1);})));
+  const meses=[...kSet].sort((a,b)=>a-b).map(k=>{const an=Math.floor((k-1)/12),mn=k-an*12;return{k,an,mn,m:MESES[mn-1],lab:MC[mn-1]+' '+String(an).slice(2)};});
+  const años=[...new Set(meses.map(x=>x.an))];
+  const kReprog=(()=>{let k=null;resCenabast.some(r=>meses.some(x=>{const d=r.filaAnual[x.an]?.[x.m];if(d&&d.esFuturo){k=x.k;return true;}return false;}));return k;})();
   let nRequierenCambio=0;
   const filas=resCenabast.map(r=>{
     let requiereCambio=false;
-    años.forEach(an=>MESES.forEach(m=>{
-      const d=r.filaAnual[an]?.[m];
-      const ing=d?d.ing:0;
-      const progOrig=(d&&d.progOrig!==null&&d.progOrig!==undefined)?d.progOrig:0;
-      if(ing!==progOrig)requiereCambio=true;
-    }));
+    meses.forEach(x=>{const d=r.filaAnual[x.an]?.[x.m];const ing=d?d.ing:0;const po=(d&&d.progOrig!=null)?d.progOrig:0;if(ing!==po)requiereCambio=true;});
     if(requiereCambio)nRequierenCambio++;
-    return{...r,requiereCambio};
+    return{...r,requiereCambio,riesgo:_cenRiesgo(r)};
   });
-  let h=`<div style="background:#F7EAF5;border:1px solid #A12895;border-radius:var(--r);padding:.7rem 1rem;margin-bottom:1.1rem;font-size:12px;color:#7D1F73">
-    📦 ${resCenabast.length} artículo(s) con origen CENABAST — ${nRequierenCambio} requieren ajuste sobre lo vigente. Mismo formato que la Reprogramación PM: cada artículo con cambios muestra su fila "Vigente" y, debajo, "↳ Ajuste propuesto".
+  const nAntes=filas.filter(f=>f.riesgo&&f.riesgo.antes).length,nQ=filas.filter(f=>f.riesgo&&f.riesgo.quiebre).length,nB=filas.filter(f=>f.riesgo&&!f.riesgo.quiebre&&f.riesgo.bajo).length,nOk=filas.filter(f=>f.riesgo&&f.riesgo.nivel===0).length;
+  const pasa=f=>_cenFiltro==='todos'||(_cenFiltro==='antes'&&f.riesgo&&f.riesgo.antes)||(_cenFiltro==='riesgo'&&f.riesgo&&f.riesgo.nivel>0)||(_cenFiltro==='cambio'&&f.requiereCambio)||(_cenFiltro==='ok'&&f.riesgo&&f.riesgo.nivel===0);
+  const vis=filas.filter(pasa).sort((a,b)=>((b.riesgo?.nivel||0)-(a.riesgo?.nivel||0))||(((a.riesgo?.antes||a.riesgo?.quiebre||a.riesgo?.bajo)?.k||1e9)-((b.riesgo?.antes||b.riesgo?.quiebre||b.riesgo?.bajo)?.k||1e9))||a.art.localeCompare(b.art));
+  const labReprog=kReprog?meses.find(x=>x.k===kReprog).lab:null;
+  let h=`<div style="background:#F7EAF5;border:1px solid #A12895;border-radius:var(--r);padding:.7rem 1rem;margin-bottom:1.1rem;font-size:12px;color:#7D1F73;line-height:1.5">
+    📦 ${resCenabast.length} artículo(s) con origen CENABAST — ${nRequierenCambio} requieren ajuste sobre lo vigente. El <b>riesgo</b> se calcula solo con lo vigente (sin la propuesta): primer mes en <b>quiebre</b> o <b>bajo la cobertura mínima</b>.${labReprog?` Si cae <b>antes de ${labReprog}</b> (mes inicio reprogramar) no se corrige reprogramando: requiere <b>pedido especial</b>.`:''} Colores: celda roja = quiebre, naranja = bajo mínimo, con lo vigente (fila Vigente) o con el ajuste (fila Ajuste).
   </div>`;
+  const kc=(l,v,cls,f)=>`<div class="kc" role="button" tabindex="0" onclick="_cenFiltro='${f}';renderMasivaCenabastSS('${ctx}')" style="flex:1;min-width:120px;cursor:pointer;${_cenFiltro===f?'outline:2px solid var(--teal);':''}"><div class="kc-lbl">${l}</div><div class="kc-val ${cls}">${v}</div></div>`;
   h+=`<div style="display:flex;gap:10px;align-items:center;margin-bottom:1rem;flex-wrap:wrap">
-    <div class="kc" style="flex:1;min-width:100px"><div class="kc-lbl">Artículos CENABAST</div><div class="kc-val kv-b">${resCenabast.length}</div></div>
-    <div class="kc" style="flex:1;min-width:100px"><div class="kc-lbl">Requieren ajuste</div><div class="kc-val kv-r">${nRequierenCambio}</div></div>
-    <div class="kc" style="flex:1;min-width:100px"><div class="kc-lbl">Sin cambio</div><div class="kc-val kv-g">${resCenabast.length-nRequierenCambio}</div></div>
+    ${kc('Artículos CENABAST',resCenabast.length,'kv-b','todos')}
+    ${kc('⚠ Riesgo antes de reprogramar',nAntes,'kv-r','antes')}
+    ${kc('Con riesgo (lo vigente)',`${nQ+nB}<span style="font-size:11px;font-weight:500"> · ${nQ} quiebre</span>`,'kv-r','riesgo')}
+    ${kc('Sin riesgo',nOk,'kv-g','ok')}
+    ${kc('Requieren ajuste',nRequierenCambio,'kv-b','cambio')}
     <button onclick="exportarMasivaCenabastSS('${ctx}')" style="padding:10px 20px;border:none;border-radius:var(--r);background:var(--teal);color:#fff;cursor:pointer;font-family:DM Sans,sans-serif;font-size:13px;font-weight:600;white-space:nowrap">⬇ Exportar Excel</button>
-  </div>`;
-  h+='<div style="overflow-x:auto;border:1px solid var(--bdr2);border-radius:var(--r)"><table style="border-collapse:collapse;font-size:10px;white-space:nowrap"><thead><tr style="background:var(--navy)"><th style="text-align:left;padding:.4rem .7rem;color:#fff;position:sticky;left:0;background:var(--navy);min-width:180px;z-index:2">Artículo</th><th style="padding:.4rem .5rem;color:rgba(255,255,255,.7)">Tipo</th>';
-  años.forEach(an=>MC.forEach(m=>{h+=`<th style="padding:.4rem .4rem;color:rgba(255,255,255,.7);font-size:9.5px">${m} ${an}</th>`;}));
+  </div>
+  <div style="font-size:11.5px;color:var(--ink3);margin:-.4rem 0 .6rem">${vis.length} de ${filas.length} artículos${_cenFiltro!=='todos'?` · <a href="#" onclick="_cenFiltro='todos';renderMasivaCenabastSS('${ctx}');return false">ver todos</a>`:''} · clic en una tarjeta para filtrar</div>`;
+  const riesgoHtml=rg=>{
+    if(!rg)return'<span style="color:var(--ink3)">—</span>';
+    if(rg.antes)return`<b style="color:#C63A3F">⚠ ${rg.antes.tipo==='quiebre'?'Quiebre':'Bajo mínimo'} en ${rg.antes.lab}</b><div style="color:#C63A3F">antes de reprogramar → pedido especial ≈ ${fmt(rg.antes.ped)}</div>`;
+    const ev=rg.quiebre||rg.bajo;
+    if(ev)return`<b style="color:${rg.quiebre?'#C63A3F':'#B4530A'}">${rg.quiebre?'⚠ Quiebre':'△ Bajo mínimo'} en ${ev.lab}</b><div style="color:var(--ink3)">con lo vigente · ${rg.propBajo?`<span style="color:#B4530A">el ajuste aún queda bajo mínimo en ${rg.propBajo.lab}</span>`:'<span style="color:var(--teal)">el ajuste lo corrige</span>'}</div>`;
+    return`<b style="color:var(--teal)">✓ Sin riesgo</b><div style="color:var(--ink3)">cubre ≥ ${_resF1(rg.cmin)} m con lo vigente</div>`;
+  };
+  const th='padding:.4rem .4rem;color:rgba(255,255,255,.8);font-size:9.5px';
+  h+='<div style="overflow:auto;max-height:640px;border:1px solid var(--bdr2);border-radius:var(--r)"><table style="border-collapse:collapse;font-size:10px;white-space:nowrap"><thead><tr style="background:var(--navy);position:sticky;top:0;z-index:3"><th style="text-align:left;padding:.4rem .7rem;color:#fff;position:sticky;left:0;background:var(--navy);min-width:180px;z-index:4">Artículo</th><th style="padding:.4rem .5rem;color:rgba(255,255,255,.8);text-align:left;min-width:190px">Riesgo</th><th style="padding:.4rem .5rem;color:rgba(255,255,255,.8)">Tipo</th>';
+  meses.forEach(x=>{h+=`<th style="${th};${x.k===kReprog?'border-left:2px solid #F2A33A':''}" ${x.k===kReprog?'title="Mes inicio reprogramar"':''}>${x.lab}${x.k===kReprog?' ▸':''}</th>`;});
   h+='</tr></thead><tbody>';
-  filas.forEach((r,idx)=>{
-    const bg=idx%2===0?'#F8FBFF':'#fff';
-    h+=`<tr style="background:${bg}"><td style="padding:.35rem .7rem;position:sticky;left:0;background:${bg};max-width:220px;overflow:hidden;text-overflow:ellipsis" title="${r.art.replace(/"/g,'&quot;')}">${r.art}</td><td style="padding:.35rem .5rem;color:var(--ink3)">Vigente</td>`;
-    años.forEach(an=>MESES.forEach((m,mi)=>{
-      const d=r.filaAnual[an]?.[m];
-      const progOrig=(d&&d.progOrig!==null&&d.progOrig!==undefined)?d.progOrig:0;
-      h+=`<td style="text-align:center;padding:.35rem .3rem;font-family:DM Mono,monospace;color:var(--ink2)">${progOrig>0?fmt(progOrig):'—'}</td>`;
-    }));
+  const colV=(rg,k)=>{const pm=rg&&rg.porMes[k];if(!pm)return'';return pm.q?'background:#FDE2E3;':pm.b?'background:#FFE9C7;':'';};
+  vis.forEach((r,idx)=>{
+    const bg=idx%2===0?'#F8FBFF':'#fff';const rs=r.requiereCambio?2:1;
+    h+=`<tr style="background:${bg}"><td rowspan="${rs}" style="padding:.35rem .7rem;position:sticky;left:0;background:${bg};max-width:220px;overflow:hidden;text-overflow:ellipsis;vertical-align:top" title="${r.art.replace(/"/g,'&quot;')}">${_sapuEsc(r.art)}</td><td rowspan="${rs}" style="padding:.35rem .5rem;white-space:normal;min-width:190px;max-width:240px;vertical-align:top;line-height:1.35">${riesgoHtml(r.riesgo)}</td><td style="padding:.35rem .5rem;color:var(--ink3)">Vigente</td>`;
+    meses.forEach(x=>{const d=r.filaAnual[x.an]?.[x.m];const po=(d&&d.progOrig!=null)?d.progOrig:0;const pm=r.riesgo&&r.riesgo.porMes[x.k];
+      h+=`<td style="text-align:center;padding:.35rem .3rem;font-family:DM Mono,monospace;color:var(--ink2);${colV(r.riesgo,x.k)}${x.k===kReprog?'border-left:2px solid #F2A33A;':''}" ${pm?`title="Con lo vigente: ${pm.q?'quiebre':_resF1(pm.cob)+' meses de cobertura'}"`:''}>${po>0?fmt(po):'—'}</td>`;});
     h+='</tr>';
     if(r.requiereCambio){
-      h+=`<tr style="background:${bg}"><td style="padding:.35rem .7rem;position:sticky;left:0;background:${bg}"></td><td style="padding:.35rem .5rem;color:var(--teal);font-weight:700">↳ Ajuste propuesto</td>`;
-      años.forEach(an=>MESES.forEach((m,mi)=>{
-        const d=r.filaAnual[an]?.[m];
-        const ing=d?d.ing:0;
-        h+=`<td style="text-align:center;padding:.35rem .3rem;font-family:DM Mono,monospace;font-weight:700;color:var(--teal)">${ing>0?fmt(ing):'—'}</td>`;
-      }));
+      h+=`<tr style="background:${bg}"><td style="padding:.35rem .5rem;color:var(--teal);font-weight:700">↳ Ajuste propuesto</td>`;
+      meses.forEach(x=>{const d=r.filaAnual[x.an]?.[x.m];const ing=d?d.ing:0;const low=d&&d.esFuturo!==false&&d.cons>0&&d.cob<(r.riesgo?r.riesgo.cmin:0);
+        h+=`<td style="text-align:center;padding:.35rem .3rem;font-family:DM Mono,monospace;font-weight:700;color:var(--teal);${low?'background:#FFE9C7;':''}${x.k===kReprog?'border-left:2px solid #F2A33A;':''}" ${d&&d.cons>0?`title="Con el ajuste: ${_resF1(d.cob)} meses de cobertura"`:''}>${ing>0?fmt(ing):'—'}</td>`;});
       h+='</tr>';
     }
   });
+  if(!vis.length)h+=`<tr><td colspan="${3+meses.length}" style="padding:1rem;text-align:center;color:var(--ink3)">Ningún artículo con este filtro.</td></tr>`;
   h+='</tbody></table></div>';
-  window._masivaCenabastSSRes={filas,años};
+  window._masivaCenabastSSRes={filas:vis,años,meses};
   el.innerHTML=h;
 }
 function exportarMasivaCenabastSS(ctx){
   const d=window._masivaCenabastSSRes;
   if(!d||!d.filas.length){alert('Genera primero la vista "📦 Solo CENABAST".');return;}
   const{filas,años}=d;
-  const hdr=['Artículo','Tipo'];
-  años.forEach(an=>MC.forEach(m=>hdr.push(m+' '+an)));
+  const meses=d.meses||años.flatMap(an=>MESES.map((m,i)=>({an,m,mn:i+1,lab:MC[i]+' '+an})));
+  const hdr=['Artículo','Riesgo (con lo vigente)','Mes','Antes de reprogramar','Pedido especial sugerido','Tipo'];
+  meses.forEach(x=>hdr.push(x.lab));
+  const rCols=r=>{const g=r.riesgo;if(!g)return['','','',''];const ev=g.antes||g.quiebre||g.bajo;
+    return[g.antes?(g.antes.tipo==='quiebre'?'Quiebre':'Bajo mínimo'):g.quiebre?'Quiebre':g.bajo?'Bajo mínimo':'Sin riesgo',ev?ev.lab:'',g.antes?'Sí':'No',g.antes?g.antes.ped:''];};
   const filasXLSX=[{valores:hdr,estilo:'header'}];
   filas.forEach(r=>{
-    const filaVig=[r.art,'Vigente'];
-    años.forEach(an=>MESES.forEach(m=>{
-      const dm=r.filaAnual[an]?.[m];
-      filaVig.push((dm&&dm.progOrig)||0);
-    }));
+    const filaVig=[r.art,...rCols(r),'Vigente'];
+    meses.forEach(x=>{const dm=r.filaAnual[x.an]?.[x.m];filaVig.push((dm&&dm.progOrig)||0);});
     filasXLSX.push({valores:filaVig,estilo:'normal'});
     if(r.requiereCambio){
-      const filaAdj=[r.art,'↳ Ajuste propuesto'];
-      años.forEach(an=>MESES.forEach(m=>{
-        const dm=r.filaAnual[an]?.[m];
-        filaAdj.push((dm&&dm.ing)||0);
-      }));
+      const filaAdj=[r.art,'','','','','↳ Ajuste propuesto'];
+      meses.forEach(x=>{const dm=r.filaAnual[x.an]?.[x.m];filaAdj.push((dm&&dm.ing)||0);});
       filasXLSX.push({valores:filaAdj,estilo:'ajuste'});
     }
   });
-  const anchos=[40,20,...Array(años.length*12).fill(7)];
+  const anchos=[40,16,9,12,12,20,...Array(meses.length).fill(7)];
   _descargarXLSXConEstilo([{nombre:'CENABAST vigente vs propuesta',anchos,filas:filasXLSX}],'Reprogramacion_CENABAST_'+new Date().toISOString().slice(0,10)+'.xlsx');
 }
 
@@ -7394,24 +7448,26 @@ function _renderProgramacionCompletaArticulo(art){
   const cambiosDelArt=cache.cambios.filter(c=>c.art===art);
   const cambiosPorClave={};cambiosDelArt.forEach(c=>{cambiosPorClave[c.clave]=c;});
   const años=Object.keys(rArt.filaAnual).map(Number).sort();
+  // solo los meses simulados (desde el mes de inicio elegido), no los ya pasados
+  const mesesV=[];años.forEach(an=>MESES.forEach((m,mi)=>{if(rArt.filaAnual[an]&&rArt.filaAnual[an][m])mesesV.push({an,m,mi});}));
   let h='<div style="overflow-x:auto;border:1px solid var(--bdr2);border-radius:var(--r)"><table style="border-collapse:collapse;font-size:10px;white-space:nowrap"><thead><tr style="background:var(--navy)"><th style="text-align:left;padding:.35rem .6rem;color:#fff;position:sticky;left:0;background:var(--navy);z-index:2">Tipo</th>';
-  años.forEach(an=>MC.forEach(m=>{h+=`<th style="padding:.35rem .35rem;color:rgba(255,255,255,.7);font-size:9px">${m} ${an}</th>`;}));
+  mesesV.forEach(({an,mi})=>{h+=`<th style="padding:.35rem .35rem;color:rgba(255,255,255,.7);font-size:9px">${MC[mi]} ${an}</th>`;});
   h+='</tr></thead><tbody>';
   h+='<tr style="background:#F8FBFF"><td style="padding:.3rem .6rem;position:sticky;left:0;background:#F8FBFF;color:var(--ink3)">Vigente</td>';
-  años.forEach(an=>MESES.forEach(m=>{
+  mesesV.forEach(({an,m})=>{
     const d=rArt.filaAnual[an]?.[m];
     const vigente=(d&&d.progOrig!==null&&d.progOrig!==undefined)?d.progOrig:0;
     h+=`<td style="text-align:center;padding:.3rem .3rem;font-family:DM Mono,monospace;color:var(--ink2)">${vigente>0?fmt(vigente):'—'}</td>`;
-  }));
+  });
   h+='</tr>';
   h+='<tr style="background:#fff"><td style="padding:.3rem .6rem;position:sticky;left:0;background:#fff;color:var(--teal);font-weight:700">Propuesta</td>';
-  años.forEach(an=>MESES.forEach((m,mi)=>{
+  mesesV.forEach(({an,m,mi})=>{
     const d=rArt.filaAnual[an]?.[m];
     const propuesto=d?(d.ing||0):0;
     const clave=_claveRevision(art,an,m);
     const esCambio=!!cambiosPorClave[clave];
     h+=`<td style="text-align:center;padding:.3rem .3rem;font-family:DM Mono,monospace;font-weight:${esCambio?'700':'400'};color:${esCambio?'var(--teal)':'var(--ink2)'}">${propuesto>0?fmt(propuesto):'—'}</td>`;
-  }));
+  });
   h+='</tr></tbody></table></div>';
   return h;
 }
@@ -8134,6 +8190,7 @@ function _fofarCopiarDesdeArsenal(ctx){
         const promReal=_promedioUltimosMeses(art,ventanaReal,cons_mensual);
         if(promReal!==null&&promReal>0)cons=promReal;
       }
+      if(fuente==='pond3'){const pp=_promPond3(art,cons_mensual);if(pp!==null&&pp>0)cons=pp;}
       if(fuente==='ponderado'){
         const promPond=_promedioPonderado(art,cons_mensual);
         if(promPond!==null&&promPond>0)cons=promPond;
@@ -9617,6 +9674,7 @@ function ssCalcular(){
         if(promReal!==null&&promReal>0){cons=promReal;conVentanaRealSS++;}
         else if(cons>0)sinHistorialVentanaSS++;
       }
+      if(fuenteSS==='pond3'){const pp=_promPond3(art,cons_mensual);if(pp!==null&&pp>0){cons=pp;conVentanaRealSS++;}else if(cons>0)sinHistorialVentanaSS++;}
       if(fuenteSS==='ponderado'){
         const promPond=_promedioPonderado(art,cons_mensual);
         if(promPond!==null&&promPond>0){cons=promPond;conVentanaRealSS++;}
@@ -15618,6 +15676,20 @@ function _promedioAnioMasReciente(art){
    caso de la planilla genérica: los meses futuros con 0 quedan
    automáticamente fuera de la ventana porque están después del límite
    calendario, sin importar que la columna exista en el archivo. */
+/* Últimos 3 meses ponderado (dic-2026, a pedido de Felipe, mismo criterio que el
+   Resumen): los 3 últimos meses COMPLETOS con dato, saltando los meses aún no
+   ingresados (columna en 0 para todos los artículos), con pesos editables en el
+   Resumen (3/2/1 por defecto: el más reciente pesa más). Un 0 real se respeta. */
+const _pond3Cache=new WeakMap();
+function _promPond3(art,histMap){
+  const hm=histMap||cons_mensual;const hist=hm&&hm[art];if(!hist)return null;
+  let S=_pond3Cache.get(hm);if(!S){S=_resMesesConDato(hm);_pond3Cache.set(hm,S);setTimeout(()=>_pond3Cache.delete(hm),2000);}
+  const hoy=new Date();let y=hoy.getFullYear(),m=hoy.getMonth();const vals=[];
+  for(let k=0;k<36&&vals.length<3;k++){m--;if(m<0){m=11;y--;}const v=hist[y]&&hist[y][MESES[m]];if(v===undefined||v===null||v==='')continue;if(!S.has(y*12+m))continue;vals.push(+v||0);}
+  if(!vals.length)return null;
+  const cw=(typeof _resCfg==='function'&&_resCfg().w&&_resCfg().w.length===3)?_resCfg().w:[3,2,1];const w=cw.slice(0,vals.length);const sw=w.reduce((a,x)=>a+(+x||0),0);
+  return sw>0?vals.reduce((a,x,i)=>a+x*(+w[i]||0),0)/sw:vals.reduce((a,x)=>a+x,0)/vals.length;
+}
 function _promedioUltimosMeses(art,n,histMap){
   const hist=(histMap||cons_mensual)[art];
   if(!hist)return null;
@@ -21357,9 +21429,9 @@ function _resEtiquetas(a,sapuSet,grpDe){
    se considera aún no ingresado (la planilla trae los meses futuros en 0). Sin esto,
    al empezar diciembre el «Mes anterior» era noviembre vacío y todo quedaba sin consumo. */
 let _RES_MESES_DATO=null;
-function _resMesesConDato(){
+function _resMesesConDato(hm){
   const S=new Set();
-  Object.values(cons_mensual||{}).forEach(h=>Object.entries(h||{}).forEach(([y,o])=>Object.entries(o||{}).forEach(([mm,v])=>{if(+v>0){const i=MESES.indexOf(mm);if(i>=0)S.add(+y*12+i);}})));
+  Object.values(hm||cons_mensual||{}).forEach(h=>Object.entries(h||{}).forEach(([y,o])=>Object.entries(o||{}).forEach(([mm,v])=>{if(+v>0){const i=MESES.indexOf(mm);if(i>=0)S.add(+y*12+i);}})));
   return S;
 }
 function _resConsBase(a,cfg,hoy){
