@@ -7760,7 +7760,7 @@ function _pmmTabla(){
   let h=`<div style="overflow:auto;max-height:640px;border:1px solid var(--bdr2);border-radius:var(--r)"><table style="border-collapse:collapse;font-size:11.5px;white-space:nowrap"><thead><tr>
     <th rowspan="2" style="${th};left:0;z-index:4;text-align:left;min-width:240px">Artículo</th><th rowspan="2" style="${th}">Stock<br>actual</th><th rowspan="2" style="${th}">Consumo<br>base</th>
     ${R.meses.map(k=>`<th colspan="3" style="${th};${k===fm?'background:#0E7470':''}">${_pmmLab(k)}</th>`).join('')}</tr><tr>
-    ${R.meses.map(k=>`<th style="${th2};${k===fm?'background:#1CAFAA':''}">Prog.</th><th style="${th2};${k===fm?'background:#1CAFAA':''}">Stock fin</th><th style="${th2};${k===fm?'background:#1CAFAA':''}">Cob.</th>`).join('')}</tr></thead><tbody>`;
+    ${R.meses.map(k=>`<th style="${th2};${k===fm?'background:#1CAFAA':''}" title="Cantidad programada que llega ese mes (programación vigente). Debajo: 🔻 si se puede bajar a 0 o reducir, y 🛒 + la cantidad de pedido especial sugerida">Prog. / Ped. esp.</th><th style="${th2};${k===fm?'background:#1CAFAA':''}">Stock fin</th><th style="${th2};${k===fm?'background:#1CAFAA':''}">Cob.</th>`).join('')}</tr></thead><tbody>`;
   f.forEach((x,i)=>{
     const bg=i%2?'#fff':'#F7FAFA';
     h+=`<tr style="background:${bg}"><td style="position:sticky;left:0;background:${bg};z-index:1;padding:.3rem .6rem;max-width:300px;overflow:hidden;text-overflow:ellipsis;border-right:1px solid var(--bdr2)" title="${_sapuEsc(x.art)}">${_sapuEsc(x.art)}${x.tags.length?` <span style="font-size:9.5px;color:var(--ink3)">${x.tags.join('·')}</span>`:''}</td>
@@ -7781,7 +7781,7 @@ function _pmmTabla(){
 function pmmExcel(){
   const R=_PMM_ULT;if(!R)return;const cfg=R.cfg;const f=_pmmFiltradas();
   const r1=['Artículo','Etiquetas','Grupos','Stock actual','Consumo base','Fuente consumo'],r2=['','','','','',''];
-  R.meses.forEach(k=>{r1.push(_pmmLab(k),'','','');r2.push('Programado','Stock fin','Meses cubiertos','Sugerencia');});
+  R.meses.forEach(k=>{r1.push(_pmmLab(k),'','','');r2.push('Programado','Stock fin','Meses cubiertos','Sugerencia (bajar a 0 / pedido especial)');});
   const filas=[r1,r2];
   f.forEach(x=>{const row=[x.art,x.tags.join(', '),x.grupos.join(', '),Math.round(x.stock),Math.round(x.c),x.fuente];
     R.meses.forEach(k=>{const d=x.sim[k],m=x.marcas[k]||{};const sg=[];if(m.cero)sg.push(m.cero.accion==='cero'?'Bajar a 0':'Reducir a '+m.cero.nuevo);if(m.ped)sg.push('Pedido especial +'+m.ped.q);
