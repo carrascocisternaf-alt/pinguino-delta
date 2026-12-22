@@ -65,6 +65,10 @@ async def main():
           const malas=F.filter(f=>f.antes).filter(f=>{const d=R.find(x=>x.art===f.art).filaAnual[f.anio][MESES[f.mesNum-1]];return d.esFuturo||!(f.cobSin>parseFloat(document.getElementById('a-masiva-cmax').value));});
           return{antes:F.filter(f=>f.antes).length,meses:[...new Set(F.filter(f=>f.antes).map(f=>f.mes+' '+f.anio))],malas:malas.length,despues:F.filter(f=>!f.antes&&(f.anio*12+f.mesNum)<2027*12+2).length}})()""")
         ok(r['antes']>0 and 'Enero 2027' in r['meses'] and r['malas']==0 and r['despues']==0,f"Bajar a cero: meses antes de reprogramar (Nov–Ene) con cobertura sin el ingreso sobre el máximo ({r})")
+        # Reprogramación (grilla principal) y Excel: solo meses desde el inicio elegido (Nov 2026)
+        r=await pg.evaluate("""(()=>{masivaSwitchTab('arsenal','repro');const th=[...document.querySelectorAll('#a-masiva-tab-repro thead tr:nth-child(2) th')].map(e=>e.innerText.trim()).filter(Boolean);
+          const M=_masivaMesesSim(window._masiva_res);return{primero:th[0],n:th.length,nSim:M.length,ini:MC[M[0].mi]+' '+M[0].an}})()""")
+        ok(r['primero']=='Nov' and r['n']==r['nSim'] and r['ini']=='Nov 2026',f'Reprogramación: la grilla parte en el mes de inicio, sin meses pasados ({r})')
         # Solo CENABAST: solo meses desde el inicio elegido + riesgo con lo vigente (antes/después de reprogramar)
         r=await pg.evaluate("""(()=>{masivaSwitchTab('arsenal','cenabast');const D=window._masivaCenabastSSRes;if(!D)return{sin:true};
           const t=document.getElementById('a-masiva-tab-cenabast').innerText;const kR=2027*12+2;
