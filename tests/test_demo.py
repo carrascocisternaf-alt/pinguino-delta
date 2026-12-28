@@ -65,6 +65,13 @@ async def main():
           const malas=F.filter(f=>f.antes).filter(f=>{const d=R.find(x=>x.art===f.art).filaAnual[f.anio][MESES[f.mesNum-1]];return d.esFuturo||!(f.cobSin>parseFloat(document.getElementById('a-masiva-cmax').value));});
           return{antes:F.filter(f=>f.antes).length,meses:[...new Set(F.filter(f=>f.antes).map(f=>f.mes+' '+f.anio))],malas:malas.length,despues:F.filter(f=>!f.antes&&(f.anio*12+f.mesNum)<2027*12+2).length}})()""")
         ok(r['antes']>0 and 'Enero 2027' in r['meses'] and r['malas']==0 and r['despues']==0,f"Bajar a cero: meses antes de reprogramar (Nov–Ene) con cobertura sin el ingreso sobre el máximo ({r})")
+        # Solo CENABAST → 🖨 Imprimir: ventana con la misma tabla y colores, sin botones
+        await pg.evaluate("masivaSwitchTab('arsenal','cenabast')"); await pg.wait_for_timeout(500)
+        async with pg.context.expect_page() as np: await pg.click("text=🖨 Imprimir / PDF")
+        w=await np.value; await w.wait_for_load_state(); await w.wait_for_timeout(500)
+        r=await w.evaluate("({filas:document.querySelectorAll('#imp tbody tr').length,botones:document.querySelectorAll('#imp button').length,rojo:[...document.querySelectorAll('#imp td')].some(td=>/253, 226, 227|255, 233, 199/.test(getComputedStyle(td).backgroundColor)),titulo:document.title})")
+        await w.close()
+        ok(r['filas']>0 and r['botones']==0 and r['rojo'] and 'CENABAST' in r['titulo'],f'Solo CENABAST se imprime con colores y sin botones ({r})')
         # Reprogramación (grilla principal) y Excel: solo meses desde el inicio elegido (Nov 2026)
         r=await pg.evaluate("""(()=>{masivaSwitchTab('arsenal','repro');const th=[...document.querySelectorAll('#a-masiva-tab-repro thead tr:nth-child(2) th')].map(e=>e.innerText.trim()).filter(Boolean);
           const M=_masivaMesesSim(window._masiva_res);return{primero:th[0],n:th.length,nSim:M.length,ini:MC[M[0].mi]+' '+M[0].an}})()""")

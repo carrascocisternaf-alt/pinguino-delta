@@ -7023,6 +7023,7 @@ function renderMasivaCenabastSS(ctx){
     ${kc('Sin riesgo',nOk,'kv-g','ok')}
     ${kc('Requieren ajuste',nRequierenCambio,'kv-b','cambio')}
     <button onclick="exportarMasivaCenabastSS('${ctx}')" style="padding:10px 20px;border:none;border-radius:var(--r);background:var(--teal);color:#fff;cursor:pointer;font-family:DM Sans,sans-serif;font-size:13px;font-weight:600;white-space:nowrap">⬇ Exportar Excel</button>
+    <button onclick="imprimirCenabastSS('${ctx}')" style="padding:10px 20px;border:1.5px solid var(--teal);border-radius:var(--r);background:#fff;color:var(--navy);cursor:pointer;font-family:DM Sans,sans-serif;font-size:13px;font-weight:600;white-space:nowrap">🖨 Imprimir / PDF</button>
   </div>
   <div style="font-size:11.5px;color:var(--ink3);margin:-.4rem 0 .6rem">${vis.length} de ${filas.length} artículos${_cenFiltro!=='todos'?` · <a href="#" onclick="_cenFiltro='todos';renderMasivaCenabastSS('${ctx}');return false">ver todos</a>`:''} · clic en una tarjeta para filtrar</div>`;
   const riesgoHtml=rg=>{
@@ -7054,6 +7055,49 @@ function renderMasivaCenabastSS(ctx){
   h+='</tbody></table></div>';
   window._masivaCenabastSSRes={filas:vis,años,meses};
   el.innerHTML=h;
+}
+/* Imprimir «Solo CENABAST» tal como se ve: colores de riesgo, filas Vigente/Ajuste,
+   leyenda y tarjetas, en hoja horizontal, con todas las filas del filtro activo
+   (sin el scroll de la pantalla) y el encabezado de la tabla repetido en cada hoja.
+   Desde el diálogo de impresión también se guarda como PDF. */
+function imprimirCenabastSS(ctx){
+  const pre=ctx==='libre'?'l':'a';const el=document.getElementById(pre+'-masiva-tab-cenabast');
+  if(!el||!window._masivaCenabastSSRes){alert('Primero genera la reprogramación y abre «Solo CENABAST».');return;}
+  const clon=el.cloneNode(true);
+  clon.querySelectorAll('button,a').forEach(b=>b.remove());
+  clon.querySelectorAll('.kc').forEach(k=>{k.removeAttribute('onclick');k.style.cursor='default';});
+  clon.querySelectorAll('div').forEach(d=>{if(d.children.length===0&&/clic en una tarjeta para filtrar/.test(d.textContent))d.textContent=d.textContent.replace(/ ·\s*clic en una tarjeta para filtrar/,'');});
+  const v=id=>{const e=document.getElementById(pre+'-masiva-'+id);return e?(e.options?e.options[e.selectedIndex]?.text:e.value):'';};
+  const params=[`Desde ${v('mes')} ${v('aini')}`,`hasta ${v('afin')}`,`Mes inicio reprogramar: ${v('mes-reprog')}`,`Cobertura mín. ${v('cmin')} m · máx. ${v('cmax')} m`,`Consumo: ${v('fuente')}`].filter(x=>!/undefined|: $/.test(x)).join(' · ');
+  const filtro={todos:'Todos los artículos CENABAST',antes:'Solo con riesgo antes de reprogramar',riesgo:'Solo con riesgo (lo vigente)',cambio:'Solo los que requieren ajuste',ok:'Solo sin riesgo'}[_cenFiltro]||'';
+  const estilos=[...document.querySelectorAll('style')].map(s=>s.outerHTML).join('');
+  const w=window.open('','_blank');
+  if(!w){alert('El navegador bloqueó la ventana de impresión. Permite las ventanas emergentes para Delta y vuelve a intentar.');return;}
+  w.document.open();
+  w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Solo CENABAST — Pingüino Delta</title>${estilos}
+  <style>
+    @page{size:landscape;margin:9mm}
+    *{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;color-adjust:exact!important}
+    html,body{background:#fff!important;height:auto!important;overflow:visible!important}
+    body{padding:14px;font-family:'DM Sans',system-ui,sans-serif;display:block!important}
+    .imp-cab{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #0E7470;padding-bottom:6px;margin-bottom:10px}
+    .imp-cab h1{font-size:17px;margin:0;color:#0E7470}.imp-cab div{font-size:10.5px;color:#46494B;text-align:right}
+    #imp [style*="max-height"]{max-height:none!important;overflow:visible!important}
+    #imp [style*="position:sticky"],#imp th,#imp td{position:static!important}
+    #imp table{width:100%;font-size:8.5px!important}
+    #imp th,#imp td{padding:2px 3px!important}
+    #imp thead{display:table-header-group}
+    #imp tr{break-inside:avoid;page-break-inside:avoid}
+    #imp .kc{box-shadow:none!important}
+    @media screen{.imp-ayuda{display:block;background:#E9F5F4;border:1px solid #0E7470;border-radius:8px;padding:6px 10px;font-size:12px;margin-bottom:10px}}
+    @media print{.imp-ayuda{display:none}}
+  </style></head><body>
+  <div class="imp-ayuda">Se abrirá el diálogo de impresión. Para PDF elige «Guardar como PDF». Si no ves los colores, activa «Gráficos de fondo» en Más opciones.</div>
+  <div class="imp-cab"><h1>📦 Reprogramar todo — Solo CENABAST</h1><div>${params}<br>${filtro} · ${window._masivaCenabastSSRes.filas.length} artículo(s) · impreso ${new Date().toLocaleString('es-CL')}</div></div>
+  <div id="imp">${clon.innerHTML}</div>
+  <script>window.onload=()=>setTimeout(()=>window.print(),300);<\/script>
+  </body></html>`);
+  w.document.close();
 }
 function exportarMasivaCenabastSS(ctx){
   const d=window._masivaCenabastSSRes;
