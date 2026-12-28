@@ -7016,7 +7016,7 @@ function renderMasivaCenabastSS(ctx){
   const vis=filas.filter(pasa).sort((a,b)=>_cenOrden==='alfa'?a.art.localeCompare(b.art,'es',{sensitivity:'base'}):((b.riesgo?.nivel||0)-(a.riesgo?.nivel||0))||(((a.riesgo?.antes||a.riesgo?.quiebre||a.riesgo?.bajo)?.k||1e9)-((b.riesgo?.antes||b.riesgo?.quiebre||b.riesgo?.bajo)?.k||1e9))||a.art.localeCompare(b.art));
   const labReprog=kReprog?meses.find(x=>x.k===kReprog).lab:null;
   let h=`<div style="background:#F7EAF5;border:1px solid #A12895;border-radius:var(--r);padding:.7rem 1rem;margin-bottom:1.1rem;font-size:12px;color:#7D1F73;line-height:1.5">
-    📦 ${resCenabast.length} artículo(s) con origen CENABAST — ${nRequierenCambio} requieren ajuste sobre lo vigente. El <b>riesgo</b> se calcula solo con lo vigente (sin la propuesta): primer mes en <b>quiebre</b> o <b>bajo la cobertura mínima</b>.${labReprog?` Si cae <b>antes de ${labReprog}</b> (mes inicio reprogramar) no se corrige reprogramando: requiere <b>pedido especial</b>.`:''} Fila <b>Vigente</b>: roja = quiebre, naranja = bajo mínimo (con lo vigente). Fila <b>Ajuste propuesto</b>: gris = igual a lo vigente, <span style="background:#E3F3EA;color:#0E7470;padding:0 4px;border-radius:3px">▲ aumenta</span>, <span style="background:#E1ECFA;color:#1F5FA8;padding:0 4px;border-radius:3px">▼ disminuye / → 0</span>, <span style="background:#FFD8A8;color:#8A3A00;padding:0 4px;border-radius:3px;font-weight:800;outline:1.5px solid #E07B00">más de 150 % o nuevo</span>; subrayado naranjo = aún bajo mínimo.
+    📦 ${resCenabast.length} artículo(s) con origen CENABAST — ${nRequierenCambio} requieren ajuste sobre lo vigente. El <b>riesgo</b> se calcula solo con lo vigente (sin la propuesta): primer mes en <b>quiebre</b> o <b>bajo la cobertura mínima</b>.${labReprog?` Si cae <b>antes de ${labReprog}</b> (mes inicio reprogramar) no se corrige reprogramando: requiere <b>pedido especial</b>.`:''} Fila <b>Vigente</b>: roja = quiebre, naranja = bajo mínimo (con lo vigente). Fila <b>Ajuste</b> (propuesto): gris = igual a lo vigente, <span style="background:#E3F3EA;color:#0E7470;padding:0 4px;border-radius:3px">aumenta</span>, <span style="background:#E1ECFA;color:#1F5FA8;padding:0 4px;border-radius:3px">disminuye o baja a 0</span>, <span style="background:#FFD8A8;color:#8A3A00;padding:0 4px;border-radius:3px;font-weight:800;outline:1.5px solid #E07B00">más de 150 % (con su %) o nuevo</span>; subrayado naranjo = aún bajo mínimo.
   </div>`;
   const kc=(l,v,cls,f)=>`<div class="kc" role="button" tabindex="0" onclick="_cenFiltro='${f}';renderMasivaCenabastSS('${ctx}')" style="flex:1;min-width:120px;cursor:pointer;${_cenFiltro===f?'outline:2px solid var(--teal);':''}"><div class="kc-lbl">${l}</div><div class="kc-val ${cls}">${v}</div></div>`;
   h+=`<div style="display:flex;gap:10px;align-items:center;margin-bottom:1rem;flex-wrap:wrap">
@@ -7033,13 +7033,13 @@ function renderMasivaCenabastSS(ctx){
   <div style="font-size:11.5px;color:var(--ink3);margin:0 0 .6rem">${vis.length} de ${filas.length} artículos · orden ${_cenOrden==='alfa'?'alfabético':'por riesgo'}${_cenFiltro!=='todos'?` · <a href="#" onclick="_cenFiltro='todos';renderMasivaCenabastSS('${ctx}');return false">ver todos</a>`:''} · clic en una tarjeta para filtrar</div>`;
   const riesgoHtml=rg=>{
     if(!rg)return'<span style="color:var(--ink3)">—</span>';
-    if(rg.antes)return`<b style="color:#C63A3F">⚠ ${rg.antes.tipo==='quiebre'?'Quiebre':'Bajo mínimo'} en ${rg.antes.lab}</b><div style="color:#C63A3F">antes de reprogramar → pedido especial ≈ ${fmt(rg.antes.ped)}</div>`;
+    if(rg.antes)return`<b style="color:#C63A3F">⚠ ${rg.antes.tipo==='quiebre'?'Quiebre':'Bajo mínimo'} en ${rg.antes.lab}</b><div style="color:#C63A3F">antes de reprogramar · ped. especial ≈ ${fmt(rg.antes.ped)}</div>`;
     const ev=rg.quiebre||rg.bajo;
-    if(ev)return`<b style="color:${rg.quiebre?'#C63A3F':'#B4530A'}">${rg.quiebre?'⚠ Quiebre':'△ Bajo mínimo'} en ${ev.lab}</b><div style="color:var(--ink3)">con lo vigente · ${rg.propBajo?`<span style="color:#B4530A">el ajuste aún queda bajo mínimo en ${rg.propBajo.lab}</span>`:'<span style="color:var(--teal)">el ajuste lo corrige</span>'}</div>`;
-    return`<b style="color:var(--teal)">✓ Sin riesgo</b><div style="color:var(--ink3)">cubre ≥ ${_resF1(rg.cmin)} m con lo vigente</div>`;
+    if(ev)return`<b style="color:${rg.quiebre?'#C63A3F':'#B4530A'}">${rg.quiebre?'⚠ Quiebre':'△ Bajo mínimo'} en ${ev.lab}</b><div style="color:var(--ink3)">${rg.propBajo?`<span style="color:#B4530A">el ajuste aún queda bajo mínimo en ${rg.propBajo.lab}</span>`:'<span style="color:var(--teal)">lo corrige el ajuste</span>'}</div>`;
+    return`<span style="color:var(--teal)" title="Cubre al menos ${_resF1(rg.cmin)} meses con lo vigente">✓ Sin riesgo</span>`;
   };
   const th='padding:.4rem .4rem;color:rgba(255,255,255,.8);font-size:9.5px';
-  h+='<div style="overflow:auto;max-height:640px;border:1px solid var(--bdr2);border-radius:var(--r)"><table style="border-collapse:collapse;font-size:10px;white-space:nowrap"><thead><tr style="background:var(--navy);position:sticky;top:0;z-index:3"><th style="text-align:left;padding:.4rem .7rem;color:#fff;position:sticky;left:0;background:var(--navy);min-width:180px;z-index:4">Artículo</th><th style="padding:.4rem .5rem;color:rgba(255,255,255,.8);text-align:left;min-width:190px">Riesgo</th><th style="padding:.4rem .5rem;color:rgba(255,255,255,.8)">Tipo</th>';
+  h+='<div style="overflow:auto;max-height:640px;border:1px solid var(--bdr2);border-radius:var(--r)"><table style="border-collapse:collapse;font-size:10px;white-space:nowrap"><thead><tr style="background:var(--navy);position:sticky;top:0;z-index:3"><th style="text-align:left;padding:.4rem .7rem;color:#fff;position:sticky;left:0;background:var(--navy);min-width:180px;z-index:4">Artículo</th><th style="padding:.4rem .5rem;color:rgba(255,255,255,.8);text-align:left;min-width:190px">Riesgo</th><th style="padding:.4rem .5rem;color:rgba(255,255,255,.8)">Tipo</th><th style="padding:.4rem .5rem;color:#fff;text-align:right" title="Consumo mensual base que usó el cálculo (según la fuente de consumo elegida; con fluctuación estacional cada mes se ajusta sobre este valor)">Cons./mes</th>';
   meses.forEach(x=>{h+=`<th style="${th};${x.k===kReprog?'border-left:2px solid #F2A33A':''}" ${x.k===kReprog?'title="Mes inicio reprogramar"':''}>${x.lab}${x.k===kReprog?' ▸':''}</th>`;});
   h+='</tr></thead><tbody>';
   const colV=(rg,k)=>{const pm=rg&&rg.porMes[k];if(!pm)return'';return pm.q?'background:#FDE2E3;':pm.b?'background:#FFE9C7;':'';};
@@ -7053,28 +7053,28 @@ function renderMasivaCenabastSS(ctx){
     const bg=idx%2===0?'#F3F8FC':'#fff';const rs=r.requiereCambio?2:1;
     const barra=r.riesgo&&r.riesgo.antes?'#C63A3F':r.requiereCambio?'#0E7470':'#C9D6DF';
     h+=`<tbody class="cen-art" style="break-inside:avoid;page-break-inside:avoid;border-top:2px solid #8FA3B3">`;
-    h+=`<tr style="background:${bg}"><td rowspan="${rs}" style="padding:.35rem .7rem;position:sticky;left:0;background:${bg};max-width:220px;overflow:hidden;text-overflow:ellipsis;vertical-align:top;border-left:4px solid ${barra};font-weight:600" title="${r.art.replace(/"/g,'&quot;')}">${_sapuEsc(r.art)}</td><td rowspan="${rs}" style="padding:.35rem .5rem;white-space:normal;min-width:190px;max-width:240px;vertical-align:top;line-height:1.35;background:${bg}">${riesgoHtml(r.riesgo)}</td><td style="padding:.35rem .5rem;color:var(--ink3)">Vigente</td>`;
+    h+=`<tr style="background:${bg}"><td class="cen-n" rowspan="${rs}" style="padding:.35rem .7rem;position:sticky;left:0;background:${bg};max-width:220px;overflow:hidden;text-overflow:ellipsis;vertical-align:top;border-left:4px solid ${barra};font-weight:600" title="${r.art.replace(/"/g,'&quot;')}">${_sapuEsc(r.art)}</td><td class="cen-r" rowspan="${rs}" style="padding:.35rem .5rem;white-space:normal;min-width:190px;max-width:240px;vertical-align:top;line-height:1.35;background:${bg}">${riesgoHtml(r.riesgo)}</td><td style="padding:.35rem .5rem;color:var(--ink3)">Vigente</td><td rowspan="${rs}" style="padding:.35rem .6rem;text-align:right;font-family:DM Mono,monospace;font-weight:700;color:var(--navy);vertical-align:middle;background:${bg};border-right:1px solid #C9D6DF" title="Consumo mensual base usado en el cálculo">${fmt(Math.round(r.cons||0))}</td>`;
     meses.forEach(x=>{const d=r.filaAnual[x.an]?.[x.m];const po=(d&&d.progOrig!=null)?d.progOrig:0;const pm=r.riesgo&&r.riesgo.porMes[x.k];
       h+=`<td style="text-align:center;padding:.35rem .3rem;font-family:DM Mono,monospace;color:var(--ink2);${colV(r.riesgo,x.k)}${x.k===kReprog?'border-left:2px solid #F2A33A;':''}" ${pm?`title="Con lo vigente: ${pm.q?'quiebre':_resF1(pm.cob)+' meses de cobertura'}"`:''}>${po>0?fmt(po):'—'}</td>`;});
     h+='</tr>';
     if(r.requiereCambio){
-      h+=`<tr style="background:${bg}"><td style="padding:.35rem .5rem;color:var(--teal);font-weight:700;border-top:1px dashed #C9D6DF">↳ Ajuste propuesto</td>`;
+      h+=`<tr style="background:${bg}"><td style="padding:.35rem .5rem;color:var(--teal);font-weight:700;border-top:1px dashed #C9D6DF" title="Ajuste propuesto">↳ Ajuste</td>`;
       meses.forEach(x=>{const d=r.filaAnual[x.an]?.[x.m];const ing=d?d.ing:0;const po=(d&&d.progOrig!=null)?d.progOrig:0;
         const low=d&&d.esFuturo!==false&&d.cons>0&&d.cob<(r.riesgo?r.riesgo.cmin:0);
         let st='color:#9AA5AE;font-weight:400;',tag='',tip='';
         if(ing!==po){
-          if((po===0&&ing>0)||(po>0&&ing>1.5*po)){st='background:#FFD8A8;color:#8A3A00;font-weight:800;outline:1.5px solid #E07B00;outline-offset:-1.5px;';tag=`<div style="font-size:8.5px;font-weight:800;color:#B4530A">${po===0?'nuevo':'▲ '+Math.round(ing/po*100)+'%'}</div>`;tip=po===0?'Nuevo: no había programación':'Más de 150 % de lo vigente ('+Math.round(ing/po*100)+' %)';}
-          else if(ing>po){st='background:#E3F3EA;color:#0E7470;font-weight:700;';tag='<div style="font-size:8.5px;color:#0E7470">▲</div>';tip='Aumenta respecto de lo vigente';}
-          else{st='background:#E1ECFA;color:#1F5FA8;font-weight:700;';tag=`<div style="font-size:8.5px;color:#1F5FA8">${ing===0?'→ 0':'▼'}</div>`;tip=ing===0?'Se baja a 0':'Disminuye respecto de lo vigente';}
+          if((po===0&&ing>0)||(po>0&&ing>1.5*po)){st='background:#FFD8A8;color:#8A3A00;font-weight:800;outline:1.5px solid #E07B00;outline-offset:-1.5px;';tag=`<sup style="font-size:7.5px;font-weight:800;color:#B4530A;margin-left:2px">${po===0?'nuevo':Math.round(ing/po*100)+'%'}</sup>`;tip=po===0?'Nuevo: no había programación':'Más de 150 % de lo vigente ('+Math.round(ing/po*100)+' %)';}
+          else if(ing>po){st='background:#E3F3EA;color:#0E7470;font-weight:700;';tip='Aumenta respecto de lo vigente';}
+          else{st='background:#E1ECFA;color:#1F5FA8;font-weight:700;';tip=ing===0?'Se baja a 0':'Disminuye respecto de lo vigente';}
         }
         if(low)st+='box-shadow:inset 0 -3px 0 #F0A030;';
         const cobTxt=d&&d.cons>0?`Con el ajuste: ${_resF1(d.cob)} meses de cobertura`:'';
-        h+=`<td style="text-align:center;padding:.35rem .3rem;font-family:DM Mono,monospace;border-top:1px dashed #C9D6DF;${st}${x.k===kReprog?'border-left:2px solid #F2A33A;':''}" title="${[tip||'Igual a lo vigente',cobTxt].filter(Boolean).join(' · ')}">${ing>0?fmt(ing):'—'}${tag}</td>`;});
+        h+=`<td style="text-align:center;padding:.35rem .3rem;font-family:DM Mono,monospace;border-top:1px dashed #C9D6DF;${st}${x.k===kReprog?'border-left:2px solid #F2A33A;':''}" title="${[tip||'Igual a lo vigente',cobTxt].filter(Boolean).join(' · ')}">${ing>0?fmt(ing):(ing!==po?'0':'—')}${tag}</td>`;});
       h+='</tr>';
     }
     h+='</tbody>';
   });
-  if(!vis.length)h+=`<tbody><tr><td colspan="${3+meses.length}" style="padding:1rem;text-align:center;color:var(--ink3)">Ningún artículo con este filtro.</td></tr></tbody>`;
+  if(!vis.length)h+=`<tbody><tr><td colspan="${4+meses.length}" style="padding:1rem;text-align:center;color:var(--ink3)">Ningún artículo con este filtro.</td></tr></tbody>`;
   h+='</table></div>';
   window._masivaCenabastSSRes={filas:vis,años,meses};
   el.innerHTML=h;
@@ -7112,7 +7112,12 @@ function imprimirCenabastSS(ctx){
     #imp th,#imp td{padding:2px 3px!important}
     #imp thead{display:table-header-group}
     #imp tr{break-inside:avoid;page-break-inside:avoid}
-    #imp .kc{box-shadow:none!important}
+    #imp .kc{box-shadow:none!important;padding:5px 9px!important;min-width:0!important}
+    #imp .kc-val{font-size:16px!important}#imp .kc-lbl{font-size:8.5px!important}
+    #imp > div:first-child{font-size:9.5px!important;padding:5px 8px!important;margin-bottom:6px!important;line-height:1.35!important}
+    #imp td,#imp th{white-space:nowrap!important}
+    #imp td.cen-n{white-space:normal!important;max-width:170px!important;overflow:visible!important;text-overflow:clip!important}
+    #imp td.cen-r{white-space:normal!important;min-width:120px!important;max-width:150px!important}
     @media screen{.imp-ayuda{display:block;background:#E9F5F4;border:1px solid #0E7470;border-radius:8px;padding:6px 10px;font-size:12px;margin-bottom:10px}}
     @media print{.imp-ayuda{display:none}}
   </style></head><body>
@@ -7128,22 +7133,22 @@ function exportarMasivaCenabastSS(ctx){
   if(!d||!d.filas.length){alert('Genera primero la vista "📦 Solo CENABAST".');return;}
   const{filas,años}=d;
   const meses=d.meses||años.flatMap(an=>MESES.map((m,i)=>({an,m,mn:i+1,lab:MC[i]+' '+an})));
-  const hdr=['Artículo','Riesgo (con lo vigente)','Mes','Antes de reprogramar','Pedido especial sugerido','Tipo'];
+  const hdr=['Artículo','Riesgo (con lo vigente)','Mes','Antes de reprogramar','Pedido especial sugerido','Tipo','Consumo/mes usado'];
   meses.forEach(x=>hdr.push(x.lab));
   const rCols=r=>{const g=r.riesgo;if(!g)return['','','',''];const ev=g.antes||g.quiebre||g.bajo;
     return[g.antes?(g.antes.tipo==='quiebre'?'Quiebre':'Bajo mínimo'):g.quiebre?'Quiebre':g.bajo?'Bajo mínimo':'Sin riesgo',ev?ev.lab:'',g.antes?'Sí':'No',g.antes?g.antes.ped:''];};
   const filasXLSX=[{valores:hdr,estilo:'header'}];
   filas.forEach(r=>{
-    const filaVig=[r.art,...rCols(r),'Vigente'];
+    const filaVig=[r.art,...rCols(r),'Vigente',Math.round(r.cons||0)];
     meses.forEach(x=>{const dm=r.filaAnual[x.an]?.[x.m];filaVig.push((dm&&dm.progOrig)||0);});
     filasXLSX.push({valores:filaVig,estilo:'normal'});
     if(r.requiereCambio){
-      const filaAdj=[r.art,'','','','','↳ Ajuste propuesto'];
+      const filaAdj=[r.art,'','','','','↳ Ajuste propuesto',''];
       meses.forEach(x=>{const dm=r.filaAnual[x.an]?.[x.m];filaAdj.push((dm&&dm.ing)||0);});
       filasXLSX.push({valores:filaAdj,estilo:'ajuste'});
     }
   });
-  const anchos=[40,16,9,12,12,20,...Array(meses.length).fill(7)];
+  const anchos=[40,16,9,12,12,20,12,...Array(meses.length).fill(7)];
   _descargarXLSXConEstilo([{nombre:'CENABAST vigente vs propuesta',anchos,filas:filasXLSX}],'Reprogramacion_CENABAST_'+new Date().toISOString().slice(0,10)+'.xlsx');
 }
 
