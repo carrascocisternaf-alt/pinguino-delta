@@ -65,8 +65,19 @@ async def main():
           const malas=F.filter(f=>f.antes).filter(f=>{const d=R.find(x=>x.art===f.art).filaAnual[f.anio][MESES[f.mesNum-1]];return d.esFuturo||!(f.cobSin>parseFloat(document.getElementById('a-masiva-cmax').value));});
           return{antes:F.filter(f=>f.antes).length,meses:[...new Set(F.filter(f=>f.antes).map(f=>f.mes+' '+f.anio))],malas:malas.length,despues:F.filter(f=>!f.antes&&(f.anio*12+f.mesNum)<2027*12+2).length}})()""")
         ok(r['antes']>0 and 'Enero 2027' in r['meses'] and r['malas']==0 and r['despues']==0,f"Bajar a cero: meses antes de reprogramar (Nov–Ene) con cobertura sin el ingreso sobre el máximo ({r})")
+        # Reprogramación y Servicio de Salud con la misma vista por artículo, cada una con su matiz
+        r=await pg.evaluate("""(()=>{masivaSwitchTab('arsenal','repro');masivaReproVista('arsenal','pv');
+          const nR=document.querySelectorAll('#a-masiva-repro-pv tbody.cen-art').length,nRes=window._masiva_res.length;
+          const temaR=document.querySelector('#a-masiva-repro-pv .pv').dataset.pv;
+          masivaReproVista('arsenal','clasica');const cl=getComputedStyle(document.getElementById('a-masiva-repro-clasica')).display;masivaReproVista('arsenal','pv');
+          Object.keys(prog).filter(a=>esPM(a)).forEach(a=>{ssProg[a]=prog[a];ssCons[a]=cons_map[a]||0;});
+          return{nR,nRes,temaR,cl}})()""")
+        await pg.evaluate("switchMode('ss');document.getElementById('ss-mes-ini').value='11';document.getElementById('ss-aini').value='2026';document.getElementById('ss-mes').value='2';ssCalcular()"); await pg.wait_for_timeout(3000)
+        r2=await pg.evaluate("({n:document.querySelectorAll('#ss-content tbody.cen-art').length,res:(window._ssVistaData||{res:[]}).res.length,tema:(document.querySelector('#ss-content .pv')||{dataset:{}}).dataset.pv,riesgo:_PV_ULT.ss&&_PV_ULT.ss.items.every(f=>f.riesgo)})")
+        await pg.evaluate("switchMode('arsenal');aSwitch('masiva')")
+        ok(r['nR']==r['nRes'] and r['temaR']=='repro' and r['cl']!='none' and r2['n']==r2['res'] and r2['n']>0 and r2['tema']=='ss' and r2['riesgo'],f'Reprogramación y Servicio de Salud: vista por artículo con su matiz ({r} {r2})')
         # Solo CENABAST: orden alfabético (como la plataforma) o por riesgo
-        r=await pg.evaluate("""(()=>{cenOrdenar('arsenal','alfa');const A=window._masivaCenabastSSRes.filas.map(f=>f.art);
+        r=await pg.evaluate("""(()=>{masivaSwitchTab('arsenal','cenabast');cenOrdenar('arsenal','alfa');const A=window._masivaCenabastSSRes.filas.map(f=>f.art);
           const okA=A.every((x,i)=>i===0||A[i-1].localeCompare(x,'es',{sensitivity:'base'})<=0);
           const pri=[...document.querySelectorAll('#a-masiva-tab-cenabast tbody td:first-child')][0].innerText.trim();
           cenOrdenar('arsenal','riesgo');const R=window._masivaCenabastSSRes.filas;const okR=R.every((f,i)=>i===0||(R[i-1].riesgo?.nivel||0)>=(f.riesgo?.nivel||0));
@@ -83,13 +94,13 @@ async def main():
         ok(r['bloques']==r['filas'] and r['igualConColor']==0 and r['cambioSinColor']==0 and r['fuerteMal']==0,f'Solo CENABAST: bloques por artículo y color solo en meses modificados ({r})')
         # Solo CENABAST → 🖨 Imprimir: ventana con la misma tabla y colores, sin botones
         await pg.evaluate("masivaSwitchTab('arsenal','cenabast')"); await pg.wait_for_timeout(500)
-        async with pg.context.expect_page() as np: await pg.click("text=🖨 Imprimir / PDF")
+        async with pg.context.expect_page() as np: await pg.click("#a-masiva-tab-cenabast >> text=🖨 Imprimir / PDF")
         w=await np.value; await w.wait_for_load_state(); await w.wait_for_timeout(500)
         r=await w.evaluate("({filas:document.querySelectorAll('#imp tbody tr').length,botones:document.querySelectorAll('#imp button').length,rojo:[...document.querySelectorAll('#imp td')].some(td=>/253, 226, 227|255, 233, 199/.test(getComputedStyle(td).backgroundColor)),titulo:document.title})")
         await w.close()
         ok(r['filas']>0 and r['botones']==0 and r['rojo'] and 'CENABAST' in r['titulo'],f'Solo CENABAST se imprime con colores y sin botones ({r})')
         # Reprogramación (grilla principal) y Excel: solo meses desde el inicio elegido (Nov 2026)
-        r=await pg.evaluate("""(()=>{masivaSwitchTab('arsenal','repro');const th=[...document.querySelectorAll('#a-masiva-tab-repro thead tr:nth-child(2) th')].map(e=>e.innerText.trim()).filter(Boolean);
+        r=await pg.evaluate("""(()=>{masivaSwitchTab('arsenal','repro');const th=[...document.querySelectorAll('#a-masiva-repro-clasica thead tr:nth-child(2) th')].map(e=>e.innerText.trim()).filter(Boolean);
           const M=_masivaMesesSim(window._masiva_res);return{primero:th[0],n:th.length,nSim:M.length,ini:MC[M[0].mi]+' '+M[0].an}})()""")
         ok(r['primero']=='Nov' and r['n']==r['nSim'] and r['ini']=='Nov 2026',f'Reprogramación: la grilla parte en el mes de inicio, sin meses pasados ({r})')
         # Solo CENABAST: solo meses desde el inicio elegido + riesgo con lo vigente (antes/después de reprogramar)
