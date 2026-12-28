@@ -76,6 +76,13 @@ async def main():
         r2=await pg.evaluate("({n:document.querySelectorAll('#ss-content tbody.cen-art').length,res:(window._ssVistaData||{res:[]}).res.length,tema:(document.querySelector('#ss-content .pv')||{dataset:{}}).dataset.pv,riesgo:_PV_ULT.ss&&_PV_ULT.ss.items.every(f=>f.riesgo)})")
         await pg.evaluate("switchMode('arsenal');aSwitch('masiva')")
         ok(r['nR']==r['nRes'] and r['temaR']=='repro' and r['cl']!='none' and r2['n']==r2['res'] and r2['n']>0 and r2['tema']=='ss' and r2['riesgo'],f'Reprogramación y Servicio de Salud: vista por artículo con su matiz ({r} {r2})')
+        # Stock total y merma proyectada en la vista por artículo
+        r=await pg.evaluate("""(()=>{masivaSwitchTab('arsenal','repro');masivaReproVista('arsenal','pv');const it=_PV_ULT.repro.items;let mal=0;
+          it.forEach(f=>{const s0=(inv[f.art]||[]).reduce((a,l)=>a+(+l.stock||0),0);if(f.stock==null||Math.abs(f.stock-s0)>0.5)mal++;});
+          const nM=document.querySelectorAll('#a-masiva-repro-pv .pv-merma').length;const nTot=it.filter(f=>_pvMermaTot(f,_PV_ULT.repro.meses)>0||Object.keys(f.riesgo&&f.riesgo.mermaVig||{}).length).length;
+          const th=[...document.querySelectorAll('#a-masiva-repro-pv thead th')].map(e=>e.innerText.trim());
+          return{mal,nM,nTot,cols:th.slice(0,5)}})()""")
+        ok(r['mal']==0 and r['nM']>0 and r['cols'][3]=='Stock' and r['cols'][4]=='Cons./mes',f'Vista por artículo: stock total y merma proyectada bajo el nombre ({r})')
         # Solo CENABAST: orden alfabético (como la plataforma) o por riesgo
         r=await pg.evaluate("""(()=>{masivaSwitchTab('arsenal','cenabast');cenOrdenar('arsenal','alfa');const A=window._masivaCenabastSSRes.filas.map(f=>f.art);
           const okA=A.every((x,i)=>i===0||A[i-1].localeCompare(x,'es',{sensitivity:'base'})<=0);

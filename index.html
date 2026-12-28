@@ -6982,8 +6982,9 @@ function _pvRiesgo(P,adjK){
   if(!P)return null;
   let vig;try{vig=simularArticulo(P.art,P.cons,P.m0,P.a0,P.cmin,P.cmax,P.lots,P.aFin,P.mults,null,P.pMap,P.m0Reprog,P.envase,true,null,P.cap).res;}catch(e){return null;}
   const lab=x=>MC[x.mn-1]+' '+String(x.an).slice(2);
-  let quiebre=null,bajo=null,antes=null;const porMes={};
+  let quiebre=null,bajo=null,antes=null;const porMes={};const mermaVig={};
   for(const x of vig){
+    if(x.merma>0)mermaVig[x.an*12+x.mn]=x.merma;
     if(x.sinConsumo||!(x.cons>0))continue;
     const falta=Math.max(0,x.cons-(x.cr||0));const q=falta>0.5,b=x.cob<P.cmin;const k=x.an*12+x.mn;
     porMes[k]={q,b,cob:x.cob,sf:x.sf};
@@ -6993,8 +6994,26 @@ function _pvRiesgo(P,adjK){
   }
   let propBajo=null;const ks=vig.map(x=>x.an*12+x.mn);
   for(const k of ks){const d=adjK&&adjK(k);if(!d||d.esFuturo===false||!(d.cons>0))continue;if(d.cob<P.cmin){const an=Math.floor((k-1)/12),mn=k-an*12;propBajo={lab:MC[mn-1]+' '+String(an).slice(2)};break;}}
-  return{quiebre,bajo,antes,propBajo,porMes,nivel:antes?3:quiebre?2:bajo?1:0,cmin:P.cmin};
+  return{quiebre,bajo,antes,propBajo,porMes,mermaVig,nivel:antes?3:quiebre?2:bajo?1:0,cmin:P.cmin};
 }
+// Merma proyectada (unidades que vencen sin alcanzar a consumirse): con el ajuste
+// si existe, si no con lo vigente; útil para entender alzas de programación.
+function _pvMerma(r,meses){
+  const lab=k=>{const an=Math.floor((k-1)/12),mn=k-an*12;return MC[mn-1]+' '+String(an).slice(2);};
+  const enRango=k=>meses.some(x=>x.k===+k);
+  const mv=(r.riesgo&&r.riesgo.mermaVig)||{};
+  let porMes={};
+  if(r.requiereCambio&&r.adjCob){meses.forEach(x=>{const d=r.adjCob(x.k);if(d&&d.merma>0)porMes[x.k]=d.merma;});}
+  else Object.entries(mv).forEach(([k,v])=>{if(enRango(k))porMes[k]=v;});
+  const tot=Object.values(porMes).reduce((a,b)=>a+b,0);
+  const totV=Object.entries(mv).filter(([k])=>enRango(k)).reduce((a,[,b])=>a+b,0);
+  if(!(tot>0)&&!(totV>0))return'';
+  const ks=Object.keys(porMes).map(Number).sort((a,b)=>a-b);
+  const det=ks.map(k=>`${lab(k)}: ${fmt(Math.round(porMes[k]))}`).join(' · ');
+  const txt=tot>0?`🗑 vencerían ≈ ${fmt(Math.round(tot))} uds${ks.length?` (desde ${lab(ks[0])})`:''}${r.requiereCambio&&Math.round(totV)!==Math.round(tot)?` · con lo vigente ≈ ${fmt(Math.round(totV))}`:''}`:`🗑 con lo vigente vencerían ≈ ${fmt(Math.round(totV))} uds · con el ajuste, 0`;
+  return`<div class="pv-merma" style="font-size:9px;font-weight:600;color:#8D5A0A;margin-top:2px;white-space:normal" title="Merma proyectada por vencimiento${det?': '+det:''}">${txt}</div>`;
+}
+function _pvMermaTot(r,meses){let t=0;if(r.requiereCambio&&r.adjCob)meses.forEach(x=>{const d=r.adjCob(x.k);if(d&&d.merma>0)t+=d.merma;});else Object.entries((r.riesgo&&r.riesgo.mermaVig)||{}).forEach(([k,v])=>{if(meses.some(x=>x.k===+k))t+=v;});return Math.round(t);}
 function _pvRiesgoHtml(rg){
   if(!rg)return'<span style="color:var(--ink3)">—</span>';
   if(rg.antes)return`<b style="color:#C63A3F">⚠ ${rg.antes.tipo==='quiebre'?'Quiebre':'Bajo mínimo'} en ${rg.antes.lab}</b><div style="color:#C63A3F">antes de reprogramar · ped. especial ≈ ${fmt(rg.antes.ped)}</div>`;
@@ -7020,7 +7039,7 @@ function _pvRender(V){
   if(V.extra)h+=V.extra;
   h+=`<div style="background:${T.bg};border:1px solid ${T.color};border-radius:var(--r);padding:.6rem .9rem;margin-bottom:1rem;font-size:12px;color:${T.oscuro};line-height:1.5">
     ${V.info||''} El <b>riesgo</b> se calcula solo con lo vigente (sin la propuesta): primer mes en <b>quiebre</b> o <b>bajo la cobertura mínima</b>.${labReprog?` Los meses <b>🔒 antes de ${labReprog}</b> (mes inicio reprogramar) ya están comprometidos y no se pueden modificar —van entre líneas naranjas y con fondo rayado—; si el riesgo cae ahí requiere <b>pedido especial</b>.`:''}
-    Fila <b>Vigente</b>: roja = quiebre, naranja = bajo mínimo. Fila <b>Ajuste</b>: gris = igual a lo vigente, <span style="background:#E3F3EA;color:#0E7470;padding:0 4px;border-radius:3px">aumenta</span>, <span style="background:#E1ECFA;color:#1F5FA8;padding:0 4px;border-radius:3px">disminuye o baja a 0</span>, <span style="background:#FFD8A8;color:#8A3A00;padding:0 4px;border-radius:3px;font-weight:800;outline:1.5px solid #E07B00">más de 150 % (con su %) o nuevo</span>; subrayado naranjo = aún bajo mínimo.
+    Fila <b>Vigente</b>: roja = quiebre, naranja = bajo mínimo. Fila <b>Ajuste</b>: gris = igual a lo vigente, <span style="background:#E3F3EA;color:#0E7470;padding:0 4px;border-radius:3px">aumenta</span>, <span style="background:#E1ECFA;color:#1F5FA8;padding:0 4px;border-radius:3px">disminuye o baja a 0</span>, <span style="background:#FFD8A8;color:#8A3A00;padding:0 4px;border-radius:3px;font-weight:800;outline:1.5px solid #E07B00">más de 150 % (con su %) o nuevo</span>; subrayado naranjo = aún bajo mínimo. <b>🗑</b> bajo el nombre = unidades que vencerían sin alcanzar a consumirse (puede explicar alzas de programación).
   </div>`;
   const kc=(l,v,cls,f)=>`<div class="kc" role="button" tabindex="0" onclick="pvFiltro('${V.key}','${f}')" style="flex:1;min-width:120px;cursor:pointer;${E.filtro===f?`outline:2px solid ${T.color};`:''}"><div class="kc-lbl">${l}</div><div class="kc-val ${cls}">${v}</div></div>`;
   h+=`<div style="display:flex;gap:10px;align-items:center;margin-bottom:1rem;flex-wrap:wrap">
@@ -7041,12 +7060,12 @@ function _pvRender(V){
   const kFro=kReprog?meses.filter(x=>x.k<kReprog).map(x=>x.k):[];const kFroIni=kFro.length?kFro[0]:null;
   const bordeMes=k=>(k===kReprog||k===kFroIni)?'border-left:2px solid #F2A33A;':'';
   const fondoFro=k=>kFro.includes(k)?'background-image:repeating-linear-gradient(135deg,rgba(242,163,58,.10) 0 4px,transparent 4px 8px);':'';
-  h+=`<div class="pv-scroll" style="overflow:auto;max-height:640px;border:1px solid var(--bdr2);border-top:3px solid ${T.color};border-radius:var(--r)"><table style="border-collapse:collapse;font-size:10px;white-space:nowrap"><thead><tr style="background:${T.oscuro};position:sticky;top:0;z-index:3"><th style="text-align:left;padding:.4rem .7rem;color:#fff;position:sticky;left:0;background:${T.oscuro};min-width:180px;z-index:4">Artículo</th><th style="padding:.4rem .5rem;color:rgba(255,255,255,.85);text-align:left;min-width:170px">Riesgo</th><th style="padding:.4rem .5rem;color:rgba(255,255,255,.85)">Tipo</th><th style="padding:.4rem .5rem;color:#fff;text-align:right" title="Consumo mensual base que usó el cálculo (con fluctuación estacional cada mes se ajusta sobre este valor)">Cons./mes</th>`;
+  h+=`<div class="pv-scroll" style="overflow:auto;max-height:640px;border:1px solid var(--bdr2);border-top:3px solid ${T.color};border-radius:var(--r)"><table style="border-collapse:collapse;font-size:10px;white-space:nowrap"><thead><tr style="background:${T.oscuro};position:sticky;top:0;z-index:3"><th style="text-align:left;padding:.4rem .7rem;color:#fff;position:sticky;left:0;background:${T.oscuro};min-width:180px;z-index:4">Artículo</th><th style="padding:.4rem .5rem;color:rgba(255,255,255,.85);text-align:left;min-width:170px">Riesgo</th><th style="padding:.4rem .5rem;color:rgba(255,255,255,.85)">Tipo</th><th style="padding:.4rem .4rem;color:rgba(255,255,255,.85);text-align:right;font-size:9px" title="Stock total actual del artículo (suma de lotes cargados)">Stock</th><th style="padding:.4rem .5rem;color:#fff;text-align:right" title="Consumo mensual base que usó el cálculo (con fluctuación estacional cada mes se ajusta sobre este valor)">Cons./mes</th>`;
   meses.forEach(x=>{h+=`<th style="${th};${bordeMes(x.k)}${kFro.includes(x.k)?'background:rgba(242,163,58,.22);':''}" ${x.k===kReprog?'title="Mes inicio reprogramar"':kFro.includes(x.k)?'title="Mes ya comprometido: no se puede modificar (solo pedido especial)"':''}>${kFro.includes(x.k)?'🔒 ':''}${x.lab}${x.k===kReprog?' ▸':''}</th>`;});
   h+='</tr>';
   if(kFro.length){
     const nRep=meses.length-kFro.length;
-    h+=`<tr style="position:sticky;top:26px;z-index:3"><th colspan="4" style="background:${T.oscuro};position:sticky;left:0;z-index:4"></th><th colspan="${kFro.length}" style="background:#FCE3C2;color:#8A4A00;font-size:9px;font-weight:800;padding:2px 4px;border-left:2px solid #F2A33A;text-align:center">🔒 No modificables · solo pedido especial</th>${nRep?`<th colspan="${nRep}" style="background:${T.bg};color:${T.oscuro};font-size:9px;font-weight:800;padding:2px 4px;border-left:2px solid #F2A33A;text-align:center">✎ Reprogramable desde ${labReprog}</th>`:''}</tr>`;
+    h+=`<tr style="position:sticky;top:26px;z-index:3"><th colspan="5" style="background:${T.oscuro};position:sticky;left:0;z-index:4"></th><th colspan="${kFro.length}" style="background:#FCE3C2;color:#8A4A00;font-size:9px;font-weight:800;padding:2px 4px;border-left:2px solid #F2A33A;text-align:center">🔒 No modificables · solo pedido especial</th>${nRep?`<th colspan="${nRep}" style="background:${T.bg};color:${T.oscuro};font-size:9px;font-weight:800;padding:2px 4px;border-left:2px solid #F2A33A;text-align:center">✎ Reprogramable desde ${labReprog}</th>`:''}</tr>`;
   }
   h+='</thead>';
   const colV=(rg,k)=>{const pm=rg&&rg.porMes[k];if(!pm)return'';return pm.q?'background:#FDE2E3;':pm.b?'background:#FFE9C7;':'';};
@@ -7054,7 +7073,7 @@ function _pvRender(V){
     const bg=idx%2===0?'#F5F9FB':'#fff';const rs=r.requiereCambio?2:1;
     const barra=r.riesgo&&r.riesgo.antes?'#C63A3F':r.requiereCambio?T.color:'#C9D6DF';
     h+=`<tbody class="cen-art" style="break-inside:avoid;page-break-inside:avoid;border-top:2px solid #8FA3B3">`;
-    h+=`<tr style="background:${bg}"><td class="cen-n" rowspan="${rs}" style="padding:.35rem .7rem;position:sticky;left:0;background:${bg};max-width:220px;overflow:hidden;text-overflow:ellipsis;vertical-align:top;border-left:4px solid ${barra};font-weight:600" title="${r.art.replace(/"/g,'&quot;')}">${_sapuEsc(r.art)}</td><td class="cen-r" rowspan="${rs}" style="padding:.35rem .5rem;white-space:normal;min-width:170px;max-width:230px;vertical-align:top;line-height:1.35;background:${bg}">${_pvRiesgoHtml(r.riesgo)}</td><td style="padding:.35rem .5rem;color:var(--ink3)">Vigente</td><td rowspan="${rs}" style="padding:.35rem .6rem;text-align:right;font-family:DM Mono,monospace;font-weight:700;color:${T.oscuro};vertical-align:middle;background:${bg};border-right:1px solid #C9D6DF" title="Consumo mensual base usado en el cálculo">${fmt(Math.round(r.cons||0))}</td>`;
+    h+=`<tr style="background:${bg}"><td class="cen-n" rowspan="${rs}" style="padding:.35rem .7rem;position:sticky;left:0;background:${bg};max-width:220px;overflow:hidden;text-overflow:ellipsis;vertical-align:top;border-left:4px solid ${barra};font-weight:600" title="${r.art.replace(/"/g,'&quot;')}">${_sapuEsc(r.art)}${_pvMerma(r,meses)}</td><td class="cen-r" rowspan="${rs}" style="padding:.35rem .5rem;white-space:normal;min-width:170px;max-width:230px;vertical-align:top;line-height:1.35;background:${bg}">${_pvRiesgoHtml(r.riesgo)}</td><td style="padding:.35rem .5rem;color:var(--ink3)">Vigente</td><td rowspan="${rs}" style="padding:.35rem .4rem;text-align:right;font-family:DM Mono,monospace;font-size:9px;color:var(--ink2);vertical-align:middle;background:${bg}" title="Stock total actual">${r.stock!=null?fmt(Math.round(r.stock)):'—'}</td><td rowspan="${rs}" style="padding:.35rem .6rem;text-align:right;font-family:DM Mono,monospace;font-weight:700;color:${T.oscuro};vertical-align:middle;background:${bg};border-right:1px solid #C9D6DF" title="Consumo mensual base usado en el cálculo">${fmt(Math.round(r.cons||0))}</td>`;
     meses.forEach(x=>{const po=r.vig(x.k);const pm=r.riesgo&&r.riesgo.porMes[x.k];
       h+=`<td style="text-align:center;padding:.35rem .3rem;font-family:DM Mono,monospace;color:var(--ink2);${fondoFro(x.k)}${colV(r.riesgo,x.k)}${bordeMes(x.k)}" ${pm?`title="Con lo vigente: ${pm.q?'quiebre':_resF1(pm.cob)+' meses de cobertura'}"`:''}>${po>0?fmt(po):'—'}</td>`;});
     h+='</tr>';
@@ -7075,7 +7094,7 @@ function _pvRender(V){
     }
     h+='</tbody>';
   });
-  if(!vis.length)h+=`<tbody><tr><td colspan="${4+meses.length}" style="padding:1rem;text-align:center;color:var(--ink3)">Ningún artículo con este filtro.</td></tr></tbody>`;
+  if(!vis.length)h+=`<tbody><tr><td colspan="${5+meses.length}" style="padding:1rem;text-align:center;color:var(--ink3)">Ningún artículo con este filtro.</td></tr></tbody>`;
   h+='</table></div></div>';
   el.innerHTML=(V.antes||'')+h;
   if(V.onRender)try{V.onRender(V);}catch(e){}
@@ -7142,7 +7161,8 @@ function _pvItemsMasiva(ctx,res){
     const p=PP[r.art];
     const P=p?{art:r.art,cons:p.cons,m0:p.m0,a0:p.a0,cmin:p.cminArt,cmax:p.cmaxArt,lots:p.lots,aFin:p.aFin,mults:p.mults,pMap:p.pMapArt,m0Reprog:p.m0Reprog,envase:p.envaseArt,cap:p.capacidadMaxima}:null;
     const riesgo=_pvRiesgo(P,k=>d(k));
-    return{art:r.art,cons:r.cons,vig,adj,adjCob:k=>d(k),requiereCambio,riesgo,filaAnual:r.filaAnual};
+    const stock=p&&p.lots?p.lots.reduce((a,l)=>a+(+l.q||0),0):null;
+    return{art:r.art,cons:r.cons,stock,vig,adj,adjCob:k=>d(k),requiereCambio,riesgo,filaAnual:r.filaAnual};
   });
   return{items,meses,kReprog};
 }
@@ -7225,22 +7245,22 @@ function exportarMasivaCenabastSS(ctx){
   if(!d||!d.filas.length){alert('Genera primero la vista "📦 Solo CENABAST".');return;}
   const{filas,años}=d;
   const meses=d.meses||años.flatMap(an=>MESES.map((m,i)=>({an,m,mn:i+1,lab:MC[i]+' '+an})));
-  const hdr=['Artículo','Riesgo (con lo vigente)','Mes','Antes de reprogramar','Pedido especial sugerido','Tipo','Consumo/mes usado'];
+  const hdr=['Artículo','Riesgo (con lo vigente)','Mes','Antes de reprogramar','Pedido especial sugerido','Tipo','Stock actual','Consumo/mes usado','Merma proyectada (uds)'];
   meses.forEach(x=>hdr.push(x.lab));
   const rCols=r=>{const g=r.riesgo;if(!g)return['','','',''];const ev=g.antes||g.quiebre||g.bajo;
     return[g.antes?(g.antes.tipo==='quiebre'?'Quiebre':'Bajo mínimo'):g.quiebre?'Quiebre':g.bajo?'Bajo mínimo':'Sin riesgo',ev?ev.lab:'',g.antes?'Sí':'No',g.antes?g.antes.ped:''];};
   const filasXLSX=[{valores:hdr,estilo:'header'}];
   filas.forEach(r=>{
-    const filaVig=[r.art,...rCols(r),'Vigente',Math.round(r.cons||0)];
+    const filaVig=[r.art,...rCols(r),'Vigente',r.stock!=null?Math.round(r.stock):'',Math.round(r.cons||0),_pvMermaTot(r,meses)];
     meses.forEach(x=>{const dm=r.filaAnual[x.an]?.[x.m];filaVig.push((dm&&dm.progOrig)||0);});
     filasXLSX.push({valores:filaVig,estilo:'normal'});
     if(r.requiereCambio){
-      const filaAdj=[r.art,'','','','','↳ Ajuste propuesto',''];
+      const filaAdj=[r.art,'','','','','↳ Ajuste propuesto','','',''];
       meses.forEach(x=>{const dm=r.filaAnual[x.an]?.[x.m];filaAdj.push((dm&&dm.ing)||0);});
       filasXLSX.push({valores:filaAdj,estilo:'ajuste'});
     }
   });
-  const anchos=[40,16,9,12,12,20,12,...Array(meses.length).fill(7)];
+  const anchos=[40,16,9,12,12,20,11,12,12,...Array(meses.length).fill(7)];
   _descargarXLSXConEstilo([{nombre:'CENABAST vigente vs propuesta',anchos,filas:filasXLSX}],'Reprogramacion_CENABAST_'+new Date().toISOString().slice(0,10)+'.xlsx');
 }
 
@@ -10040,9 +10060,9 @@ function ssVista(modo){
     const g=(o,k)=>{const an=Math.floor((k-1)/12),mn=k-an*12;return(o[an]&&o[an][MESES[mn-1]])||0;};
     const vig=k=>g(r.filaVig,k),adj=k=>g(r.filaAjust,k);
     let adjMap=null;
-    if(r.P&&r.requiereCambio){try{const R=simularArticulo(r.art,r.P.cons,r.P.m0,r.P.a0,r.P.cmin,r.P.cmax,r.P.lots,r.P.aFin,r.P.mults,null,{[r.art]:{años:r.filaAjust}},r.P.m0Reprog,r.P.envase,true,null,r.P.cap).res;adjMap={};R.forEach(x=>{adjMap[x.an*12+x.mn]={cob:x.cob,cons:x.cons,esFuturo:x.esFuturo};});}catch(e){}}
+    if(r.P&&r.requiereCambio){try{const R=simularArticulo(r.art,r.P.cons,r.P.m0,r.P.a0,r.P.cmin,r.P.cmax,r.P.lots,r.P.aFin,r.P.mults,null,{[r.art]:{años:r.filaAjust}},r.P.m0Reprog,r.P.envase,true,null,r.P.cap).res;adjMap={};R.forEach(x=>{adjMap[x.an*12+x.mn]={cob:x.cob,cons:x.cons,esFuturo:x.esFuturo,merma:x.merma};});}catch(e){}}
     const adjCob=k=>adjMap?adjMap[k]:null;
-    return{art:r.art,cons:r.cons,vig,adj,adjCob,requiereCambio:r.requiereCambio,riesgo:_pvRiesgo(r.P,adjCob)};
+    return{art:r.art,cons:r.cons,stock:r.P&&r.P.lots?r.P.lots.reduce((a,l)=>a+(+l.q||0),0):null,vig,adj,adjCob,requiereCambio:r.requiereCambio,riesgo:_pvRiesgo(r.P,adjCob)};
   });
   const nC=items.filter(f=>f.requiereCambio).length;
   _pvRender({key:'ss',elId:'ss-content',items,meses,kReprog,nombreItems:'Artículos PM',antes:tog+D.antes,
