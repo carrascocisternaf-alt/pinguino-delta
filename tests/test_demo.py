@@ -65,6 +65,13 @@ async def main():
           const malas=F.filter(f=>f.antes).filter(f=>{const d=R.find(x=>x.art===f.art).filaAnual[f.anio][MESES[f.mesNum-1]];return d.esFuturo||!(f.cobSin>parseFloat(document.getElementById('a-masiva-cmax').value));});
           return{antes:F.filter(f=>f.antes).length,meses:[...new Set(F.filter(f=>f.antes).map(f=>f.mes+' '+f.anio))],malas:malas.length,despues:F.filter(f=>!f.antes&&(f.anio*12+f.mesNum)<2027*12+2).length}})()""")
         ok(r['antes']>0 and 'Enero 2027' in r['meses'] and r['malas']==0 and r['despues']==0,f"Bajar a cero: meses antes de reprogramar (Nov–Ene) con cobertura sin el ingreso sobre el máximo ({r})")
+        # Solo CENABAST: orden alfabético (como la plataforma) o por riesgo
+        r=await pg.evaluate("""(()=>{cenOrdenar('arsenal','alfa');const A=window._masivaCenabastSSRes.filas.map(f=>f.art);
+          const okA=A.every((x,i)=>i===0||A[i-1].localeCompare(x,'es',{sensitivity:'base'})<=0);
+          const pri=[...document.querySelectorAll('#a-masiva-tab-cenabast tbody td:first-child')][0].innerText.trim();
+          cenOrdenar('arsenal','riesgo');const R=window._masivaCenabastSSRes.filas;const okR=R.every((f,i)=>i===0||(R[i-1].riesgo?.nivel||0)>=(f.riesgo?.nivel||0));
+          cenOrdenar('arsenal','alfa');return{okA,okR,pri,primero:A[0]}})()""")
+        ok(r['okA'] and r['okR'] and r['pri']==r['primero'],f'Solo CENABAST: orden alfabético y por riesgo ({r})')
         # Solo CENABAST → 🖨 Imprimir: ventana con la misma tabla y colores, sin botones
         await pg.evaluate("masivaSwitchTab('arsenal','cenabast')"); await pg.wait_for_timeout(500)
         async with pg.context.expect_page() as np: await pg.click("text=🖨 Imprimir / PDF")
