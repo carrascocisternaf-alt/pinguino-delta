@@ -72,6 +72,15 @@ async def main():
           cenOrdenar('arsenal','riesgo');const R=window._masivaCenabastSSRes.filas;const okR=R.every((f,i)=>i===0||(R[i-1].riesgo?.nivel||0)>=(f.riesgo?.nivel||0));
           cenOrdenar('arsenal','alfa');return{okA,okR,pri,primero:A[0]}})()""")
         ok(r['okA'] and r['okR'] and r['pri']==r['primero'],f'Solo CENABAST: orden alfabético y por riesgo ({r})')
+        # Solo CENABAST: cada artículo en su bloque; en Ajuste solo se colorean los meses que cambian; >150 % destacado
+        r=await pg.evaluate("""(()=>{masivaSwitchTab('arsenal','cenabast');const D=window._masivaCenabastSSRes;const tb=[...document.querySelectorAll('#a-masiva-tab-cenabast tbody.cen-art')];
+          let igualConColor=0,cambioSinColor=0,fuerteMal=0,nFuerte=0;
+          D.filas.forEach((r,i)=>{if(!r.requiereCambio)return;const tds=[...tb[i].querySelectorAll('tr:nth-child(2) td')].slice(1);
+            D.meses.forEach((x,j)=>{const d=r.filaAnual[x.an]?.[x.m];const ing=d?d.ing:0,po=(d&&d.progOrig!=null)?d.progOrig:0;const bgc=getComputedStyle(tds[j]).backgroundColor;const col=bgc!=='rgba(0, 0, 0, 0)';
+              const fuerte=(po===0&&ing>0)||(po>0&&ing>1.5*po);if(fuerte)nFuerte++;
+              if(ing===po&&col)igualConColor++;if(ing!==po&&!col)cambioSinColor++;if(fuerte&&bgc!=='rgb(255, 216, 168)')fuerteMal++;});});
+          return{bloques:tb.length,filas:D.filas.length,igualConColor,cambioSinColor,fuerteMal,nFuerte}})()""")
+        ok(r['bloques']==r['filas'] and r['igualConColor']==0 and r['cambioSinColor']==0 and r['fuerteMal']==0,f'Solo CENABAST: bloques por artículo y color solo en meses modificados ({r})')
         # Solo CENABAST → 🖨 Imprimir: ventana con la misma tabla y colores, sin botones
         await pg.evaluate("masivaSwitchTab('arsenal','cenabast')"); await pg.wait_for_timeout(500)
         async with pg.context.expect_page() as np: await pg.click("text=🖨 Imprimir / PDF")

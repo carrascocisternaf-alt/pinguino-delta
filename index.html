@@ -7016,7 +7016,7 @@ function renderMasivaCenabastSS(ctx){
   const vis=filas.filter(pasa).sort((a,b)=>_cenOrden==='alfa'?a.art.localeCompare(b.art,'es',{sensitivity:'base'}):((b.riesgo?.nivel||0)-(a.riesgo?.nivel||0))||(((a.riesgo?.antes||a.riesgo?.quiebre||a.riesgo?.bajo)?.k||1e9)-((b.riesgo?.antes||b.riesgo?.quiebre||b.riesgo?.bajo)?.k||1e9))||a.art.localeCompare(b.art));
   const labReprog=kReprog?meses.find(x=>x.k===kReprog).lab:null;
   let h=`<div style="background:#F7EAF5;border:1px solid #A12895;border-radius:var(--r);padding:.7rem 1rem;margin-bottom:1.1rem;font-size:12px;color:#7D1F73;line-height:1.5">
-    📦 ${resCenabast.length} artículo(s) con origen CENABAST — ${nRequierenCambio} requieren ajuste sobre lo vigente. El <b>riesgo</b> se calcula solo con lo vigente (sin la propuesta): primer mes en <b>quiebre</b> o <b>bajo la cobertura mínima</b>.${labReprog?` Si cae <b>antes de ${labReprog}</b> (mes inicio reprogramar) no se corrige reprogramando: requiere <b>pedido especial</b>.`:''} Colores: celda roja = quiebre, naranja = bajo mínimo, con lo vigente (fila Vigente) o con el ajuste (fila Ajuste).
+    📦 ${resCenabast.length} artículo(s) con origen CENABAST — ${nRequierenCambio} requieren ajuste sobre lo vigente. El <b>riesgo</b> se calcula solo con lo vigente (sin la propuesta): primer mes en <b>quiebre</b> o <b>bajo la cobertura mínima</b>.${labReprog?` Si cae <b>antes de ${labReprog}</b> (mes inicio reprogramar) no se corrige reprogramando: requiere <b>pedido especial</b>.`:''} Fila <b>Vigente</b>: roja = quiebre, naranja = bajo mínimo (con lo vigente). Fila <b>Ajuste propuesto</b>: gris = igual a lo vigente, <span style="background:#E3F3EA;color:#0E7470;padding:0 4px;border-radius:3px">▲ aumenta</span>, <span style="background:#E1ECFA;color:#1F5FA8;padding:0 4px;border-radius:3px">▼ disminuye / → 0</span>, <span style="background:#FFD8A8;color:#8A3A00;padding:0 4px;border-radius:3px;font-weight:800;outline:1.5px solid #E07B00">más de 150 % o nuevo</span>; subrayado naranjo = aún bajo mínimo.
   </div>`;
   const kc=(l,v,cls,f)=>`<div class="kc" role="button" tabindex="0" onclick="_cenFiltro='${f}';renderMasivaCenabastSS('${ctx}')" style="flex:1;min-width:120px;cursor:pointer;${_cenFiltro===f?'outline:2px solid var(--teal);':''}"><div class="kc-lbl">${l}</div><div class="kc-val ${cls}">${v}</div></div>`;
   h+=`<div style="display:flex;gap:10px;align-items:center;margin-bottom:1rem;flex-wrap:wrap">
@@ -7043,21 +7043,39 @@ function renderMasivaCenabastSS(ctx){
   meses.forEach(x=>{h+=`<th style="${th};${x.k===kReprog?'border-left:2px solid #F2A33A':''}" ${x.k===kReprog?'title="Mes inicio reprogramar"':''}>${x.lab}${x.k===kReprog?' ▸':''}</th>`;});
   h+='</tr></thead><tbody>';
   const colV=(rg,k)=>{const pm=rg&&rg.porMes[k];if(!pm)return'';return pm.q?'background:#FDE2E3;':pm.b?'background:#FFE9C7;':'';};
+  // Cada artículo en su propio <tbody>: borde superior marcado, mismo fondo en
+  // Vigente y Ajuste y una barra lateral, para que en pantalla e impresión se vea
+  // que ambas filas son del mismo artículo (y no se separen entre hojas).
+  // En «Ajuste propuesto» solo se destacan los meses que cambian: igual = gris,
+  // menor/mayor = color, más de 150 % de lo vigente (o nuevo) = destacado fuerte.
+  h=h.replace(/<\/tr><\/thead><tbody>$/,'</tr></thead>');
   vis.forEach((r,idx)=>{
-    const bg=idx%2===0?'#F8FBFF':'#fff';const rs=r.requiereCambio?2:1;
-    h+=`<tr style="background:${bg}"><td rowspan="${rs}" style="padding:.35rem .7rem;position:sticky;left:0;background:${bg};max-width:220px;overflow:hidden;text-overflow:ellipsis;vertical-align:top" title="${r.art.replace(/"/g,'&quot;')}">${_sapuEsc(r.art)}</td><td rowspan="${rs}" style="padding:.35rem .5rem;white-space:normal;min-width:190px;max-width:240px;vertical-align:top;line-height:1.35">${riesgoHtml(r.riesgo)}</td><td style="padding:.35rem .5rem;color:var(--ink3)">Vigente</td>`;
+    const bg=idx%2===0?'#F3F8FC':'#fff';const rs=r.requiereCambio?2:1;
+    const barra=r.riesgo&&r.riesgo.antes?'#C63A3F':r.requiereCambio?'#0E7470':'#C9D6DF';
+    h+=`<tbody class="cen-art" style="break-inside:avoid;page-break-inside:avoid;border-top:2px solid #8FA3B3">`;
+    h+=`<tr style="background:${bg}"><td rowspan="${rs}" style="padding:.35rem .7rem;position:sticky;left:0;background:${bg};max-width:220px;overflow:hidden;text-overflow:ellipsis;vertical-align:top;border-left:4px solid ${barra};font-weight:600" title="${r.art.replace(/"/g,'&quot;')}">${_sapuEsc(r.art)}</td><td rowspan="${rs}" style="padding:.35rem .5rem;white-space:normal;min-width:190px;max-width:240px;vertical-align:top;line-height:1.35;background:${bg}">${riesgoHtml(r.riesgo)}</td><td style="padding:.35rem .5rem;color:var(--ink3)">Vigente</td>`;
     meses.forEach(x=>{const d=r.filaAnual[x.an]?.[x.m];const po=(d&&d.progOrig!=null)?d.progOrig:0;const pm=r.riesgo&&r.riesgo.porMes[x.k];
       h+=`<td style="text-align:center;padding:.35rem .3rem;font-family:DM Mono,monospace;color:var(--ink2);${colV(r.riesgo,x.k)}${x.k===kReprog?'border-left:2px solid #F2A33A;':''}" ${pm?`title="Con lo vigente: ${pm.q?'quiebre':_resF1(pm.cob)+' meses de cobertura'}"`:''}>${po>0?fmt(po):'—'}</td>`;});
     h+='</tr>';
     if(r.requiereCambio){
-      h+=`<tr style="background:${bg}"><td style="padding:.35rem .5rem;color:var(--teal);font-weight:700">↳ Ajuste propuesto</td>`;
-      meses.forEach(x=>{const d=r.filaAnual[x.an]?.[x.m];const ing=d?d.ing:0;const low=d&&d.esFuturo!==false&&d.cons>0&&d.cob<(r.riesgo?r.riesgo.cmin:0);
-        h+=`<td style="text-align:center;padding:.35rem .3rem;font-family:DM Mono,monospace;font-weight:700;color:var(--teal);${low?'background:#FFE9C7;':''}${x.k===kReprog?'border-left:2px solid #F2A33A;':''}" ${d&&d.cons>0?`title="Con el ajuste: ${_resF1(d.cob)} meses de cobertura"`:''}>${ing>0?fmt(ing):'—'}</td>`;});
+      h+=`<tr style="background:${bg}"><td style="padding:.35rem .5rem;color:var(--teal);font-weight:700;border-top:1px dashed #C9D6DF">↳ Ajuste propuesto</td>`;
+      meses.forEach(x=>{const d=r.filaAnual[x.an]?.[x.m];const ing=d?d.ing:0;const po=(d&&d.progOrig!=null)?d.progOrig:0;
+        const low=d&&d.esFuturo!==false&&d.cons>0&&d.cob<(r.riesgo?r.riesgo.cmin:0);
+        let st='color:#9AA5AE;font-weight:400;',tag='',tip='';
+        if(ing!==po){
+          if((po===0&&ing>0)||(po>0&&ing>1.5*po)){st='background:#FFD8A8;color:#8A3A00;font-weight:800;outline:1.5px solid #E07B00;outline-offset:-1.5px;';tag=`<div style="font-size:8.5px;font-weight:800;color:#B4530A">${po===0?'nuevo':'▲ '+Math.round(ing/po*100)+'%'}</div>`;tip=po===0?'Nuevo: no había programación':'Más de 150 % de lo vigente ('+Math.round(ing/po*100)+' %)';}
+          else if(ing>po){st='background:#E3F3EA;color:#0E7470;font-weight:700;';tag='<div style="font-size:8.5px;color:#0E7470">▲</div>';tip='Aumenta respecto de lo vigente';}
+          else{st='background:#E1ECFA;color:#1F5FA8;font-weight:700;';tag=`<div style="font-size:8.5px;color:#1F5FA8">${ing===0?'→ 0':'▼'}</div>`;tip=ing===0?'Se baja a 0':'Disminuye respecto de lo vigente';}
+        }
+        if(low)st+='box-shadow:inset 0 -3px 0 #F0A030;';
+        const cobTxt=d&&d.cons>0?`Con el ajuste: ${_resF1(d.cob)} meses de cobertura`:'';
+        h+=`<td style="text-align:center;padding:.35rem .3rem;font-family:DM Mono,monospace;border-top:1px dashed #C9D6DF;${st}${x.k===kReprog?'border-left:2px solid #F2A33A;':''}" title="${[tip||'Igual a lo vigente',cobTxt].filter(Boolean).join(' · ')}">${ing>0?fmt(ing):'—'}${tag}</td>`;});
       h+='</tr>';
     }
+    h+='</tbody>';
   });
-  if(!vis.length)h+=`<tr><td colspan="${3+meses.length}" style="padding:1rem;text-align:center;color:var(--ink3)">Ningún artículo con este filtro.</td></tr>`;
-  h+='</tbody></table></div>';
+  if(!vis.length)h+=`<tbody><tr><td colspan="${3+meses.length}" style="padding:1rem;text-align:center;color:var(--ink3)">Ningún artículo con este filtro.</td></tr></tbody>`;
+  h+='</table></div>';
   window._masivaCenabastSSRes={filas:vis,años,meses};
   el.innerHTML=h;
 }
