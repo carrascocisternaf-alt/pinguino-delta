@@ -2136,7 +2136,12 @@ function visSwitchSubTab(sub){
        previa. -->
   <div id="an-presupuesto-prog" class="an-panel" style="display:none;padding:1.5rem 1.75rem">
     <div style="margin-bottom:1.1rem">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
       <h2 style="font-size:18px;font-weight:600;color:var(--navy)">💵 Control Presupuestario por Programa</h2>
+      <div style="display:flex;gap:8px">
+        <button onclick="exportarRegistrosPresupuesto()" style="padding:6px 12px;border:1.5px solid var(--bdr2);border-radius:20px;background:#fff;color:var(--ink2);cursor:pointer;font-family:DM Sans,sans-serif;font-size:11.5px;font-weight:700">📤 Exportar registros</button>
+        <label style="padding:6px 12px;border:1.5px solid var(--teal);border-radius:20px;background:var(--tl);color:var(--teal);cursor:pointer;font-family:DM Sans,sans-serif;font-size:11.5px;font-weight:700">📥 Importar registros<input type="file" accept=".json" onchange="importarRegistrosPresupuesto(event)" style="display:none"></label>
+      </div></div>
       <p style="font-size:13px;color:var(--ink3);margin-top:3px">Define un techo anual por programa (PM/CPU/FOFAR/IAAPS), divídelo en 2 tandas por porcentaje, y ve confirmando lo efectivamente recepcionado mes a mes — Delta descuenta automáticamente del saldo. El valor unitario que ingresas es <strong>bruto</strong>, pero el monto que se descuenta del presupuesto <strong>incluye IVA (19%)</strong> — así refleja el gasto real. Confirmar la misma fila dos veces no descuenta dos veces: se actualiza el mismo registro, no se duplica.</p>
     </div>
 
@@ -2164,7 +2169,7 @@ function visSwitchSubTab(sub){
         </div>
         <div class="fld">
           <label>Año</label>
-          <select id="presu-prog-anio" onchange="renderTablaPresupuestoPrograma()"></select>
+          <select id="presu-prog-anio" onchange="renderTablaPresupuestoPrograma();renderTarjetasPresupuestoPrograma();renderConfigPresupuestoPrograma()"></select>
         </div>
       </div>
     </div>
@@ -16752,7 +16757,7 @@ function calcularADNArsenal(){
   // no ejecutar el presupuesto) baja el puntaje. Solo se incluye si
   // hay al menos un programa con techo definido — no penaliza por no
   // usar Control Presupuestario.
-  const programasConTecho=Object.keys(presupuestoPrograma).filter(t=>presupuestoPrograma[t].techoAnual>0);
+  const programasConTecho=Object.keys(presupuestoPrograma).filter(t=>_techoPresu(presupuestoPrograma[t],new Date().getFullYear())>0);
   if(programasConTecho.length){
     const hoyRitmo=new Date();
     const pctAnioTranscurrido=(hoyRitmo.getMonth()+1)/12;
@@ -17430,13 +17435,21 @@ function renderComparadorPoliticas(resultados){
    existentes. Las confirmaciones se guardan por clave única
    (programa+artículo+año+mes) — confirmar la misma fila dos veces
    SOBREESCRIBE la misma clave, nunca suma una entrada nueva. */
-function _montosTanda(tag){
+/* Por año (a pedido de Felipe, dic-2026): el techo y lo comprometido se
+   calculan para UN año (el elegido en el selector, o el actual). Antes se
+   sumaban las confirmaciones de todos los años contra un único techo, lo
+   que mezclaba 2026 con 2027. presupuestoPrograma[tag].techos[año] guarda
+   el techo de cada año; si un año no tiene uno propio se usa techoAnual. */
+function _anioPresuSel(){return parseInt(document.getElementById('presu-prog-anio')?.value)||new Date().getFullYear();}
+function _techoPresu(cfg,anio){return cfg&&cfg.techos&&cfg.techos[anio]!=null?cfg.techos[anio]:((cfg&&cfg.techoAnual)||0);}
+function _montosTanda(tag,anio){
+  anio=anio||new Date().getFullYear();
   const cfg=presupuestoPrograma[tag]||{techoAnual:0,pctTanda1:60};
-  const techo=cfg.techoAnual||0;
+  const techo=_techoPresu(cfg,anio);
   const pct1=cfg.pctTanda1!==undefined?cfg.pctTanda1:60;
   const montoTanda1=techo*pct1/100;
   const montoTanda2=techo-montoTanda1;
-  const comprometido=Object.values(confirmacionesPresupuesto).filter(c=>c.tag===tag).reduce((s,c)=>s+c.monto,0);
+  const comprometido=Object.values(confirmacionesPresupuesto).filter(c=>c.tag===tag&&c.anio===anio).reduce((s,c)=>s+c.monto,0);
   let tandaActiva,saldoTanda1,saldoTanda2;
   if(comprometido<=montoTanda1){
     tandaActiva=1;
@@ -17455,7 +17468,7 @@ function _montosTanda(tag){
   // confirmado, o ritmo 0), no proyecta nada — no inventa una fecha.
   const hoy=new Date();
   const anioActual=hoy.getFullYear();
-  const confsAnio=Object.values(confirmacionesPresupuesto).filter(c=>c.tag===tag&&c.anio===anioActual);
+  const confsAnio=anio===anioActual?Object.values(confirmacionesPresupuesto).filter(c=>c.tag===tag&&c.anio===anioActual):[];
   const mesesConMovimiento=new Set(confsAnio.map(c=>c.mes));
   const ritmoMensual=mesesConMovimiento.size>0?confsAnio.reduce((s,c)=>s+c.monto,0)/mesesConMovimiento.size:0;
   let proyeccionAgotamiento=null;
@@ -17478,8 +17491,9 @@ function renderTarjetasPresupuestoPrograma(){
   const el=document.getElementById('presu-prog-tarjetas');
   if(!el)return;
   let h='';
+  const anioSel=_anioPresuSel();
   Object.keys(_LBL_PRESU_TAG).forEach(tag=>{
-    const m=_montosTanda(tag);
+    const m=_montosTanda(tag,anioSel);
     if(!m.techo){
       h+=`<div style="background:var(--surf);border:1px dashed var(--bdr2);border-radius:var(--rl2);padding:1rem 1.1rem;opacity:.65">
         <div style="font-size:12.5px;font-weight:700;color:${_COLOR_PRESU_TAG[tag]}">${_LBL_PRESU_TAG[tag]}</div>
@@ -17490,7 +17504,7 @@ function renderTarjetasPresupuestoPrograma(){
     const pctUsado=m.techo>0?Math.min(100,(m.comprometido/m.techo)*100):0;
     const colorBarra=pctUsado>=90?'#EB5A5E':pctUsado>=70?'#EE881C':'#2E7D32';
     h+=`<div style="background:var(--surf);border:1px solid var(--bdr2);border-radius:var(--rl2);padding:1rem 1.1rem">
-      <div style="font-size:12.5px;font-weight:700;color:${_COLOR_PRESU_TAG[tag]}">${_LBL_PRESU_TAG[tag]}</div>
+      <div style="font-size:12.5px;font-weight:700;color:${_COLOR_PRESU_TAG[tag]}">${_LBL_PRESU_TAG[tag]} <span style="font-weight:500;color:var(--ink3)">· ${anioSel}</span></div>
       <div style="font-size:19px;font-weight:800;color:var(--ink1);margin:3px 0">$${fmt(m.saldoTotal)} <span style="font-size:11px;font-weight:500;color:var(--ink3)">disponible</span></div>
       <div style="height:6px;background:#EAEFF5;border-radius:4px;overflow:hidden;margin-bottom:5px"><div style="height:100%;width:${pctUsado.toFixed(0)}%;background:${colorBarra}"></div></div>
       <div style="font-size:10.5px;color:var(--ink3)">$${fmt(m.comprometido)} de $${fmt(m.techo)} comprometido (${pctUsado.toFixed(0)}%)</div>
@@ -17509,10 +17523,11 @@ function renderConfigPresupuestoPrograma(){
   let h='';
   Object.keys(_LBL_PRESU_TAG).forEach(tag=>{
     const cfg=presupuestoPrograma[tag]||{techoAnual:0,pctTanda1:60};
+    const techoSel=_techoPresu(cfg,_anioPresuSel());
     h+=`<div>
       <div style="font-size:11.5px;font-weight:700;color:var(--ink2);margin-bottom:5px">${_LBL_PRESU_TAG[tag]}</div>
       <div style="display:flex;gap:6px;align-items:end">
-        <div class="fld" style="flex:1"><label style="font-size:10px">Techo anual ($)</label><input type="number" id="presu-techo-${tag}" min="0" step="1000" value="${cfg.techoAnual||''}"></div>
+        <div class="fld" style="flex:1"><label style="font-size:10px">Techo ${_anioPresuSel()} ($)</label><input type="number" id="presu-techo-${tag}" min="0" step="1000" value="${techoSel||''}"></div>
         <div class="fld" style="width:80px"><label style="font-size:10px">% Tanda 1</label><input type="number" id="presu-pct1-${tag}" min="0" max="100" value="${cfg.pctTanda1!==undefined?cfg.pctTanda1:60}"></div>
         <button onclick="guardarConfigPresupuestoPrograma('${tag}')" style="padding:8px 12px;border:1.5px solid var(--teal);border-radius:var(--r);background:var(--tl);color:var(--teal);cursor:pointer;font-family:DM Sans,sans-serif;font-size:12px;font-weight:700;white-space:nowrap">Guardar</button>
       </div>
@@ -17524,7 +17539,10 @@ function guardarConfigPresupuestoPrograma(tag){
   const techo=Math.max(0,parseFloat(document.getElementById(`presu-techo-${tag}`)?.value)||0);
   const pct1=Math.max(0,Math.min(100,parseFloat(document.getElementById(`presu-pct1-${tag}`)?.value)||0));
   if(!presupuestoPrograma[tag])presupuestoPrograma[tag]={};
-  presupuestoPrograma[tag].techoAnual=techo;
+  const anioCfg=_anioPresuSel();
+  if(!presupuestoPrograma[tag].techos)presupuestoPrograma[tag].techos={};
+  presupuestoPrograma[tag].techos[anioCfg]=techo;
+  if(anioCfg===new Date().getFullYear()||!presupuestoPrograma[tag].techoAnual)presupuestoPrograma[tag].techoAnual=techo;
   presupuestoPrograma[tag].pctTanda1=pct1;
   pdbGuardar('presupuestoPrograma');
   renderTarjetasPresupuestoPrograma();
@@ -17742,6 +17760,45 @@ function presupuestoPrecargarAnio(){
   pdbGuardar('confirmacionesPresupuesto');
   renderTarjetasPresupuestoPrograma();
   renderTablaPresupuestoPrograma();
+}
+/* Importar / exportar SOLO el control presupuestario (a pedido de Felipe,
+   dic-2026): a diferencia del respaldo completo, NO reemplaza el resto de
+   Delta. Al importar se AGREGAN las confirmaciones (misma clave =
+   se actualiza, nunca se duplica) y los techos por año del archivo. */
+function exportarRegistrosPresupuesto(){
+  const data={tipo:'pinguino-delta-presupuesto',version:1,generado:new Date().toISOString().slice(0,10),presupuestoPrograma,confirmaciones:confirmacionesPresupuesto};
+  const blob=new Blob([JSON.stringify(data,null,1)],{type:'application/json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`Delta_control_presupuestario_${data.generado}.json`;a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
+function importarRegistrosPresupuesto(evt){
+  const f=evt.target.files&&evt.target.files[0];if(!f)return;
+  const rd=new FileReader();
+  rd.onload=()=>{
+    let d;try{d=JSON.parse(rd.result);}catch(e){alert('El archivo no es un JSON válido.');return;}
+    if(!d||d.tipo!=='pinguino-delta-presupuesto'||typeof d.confirmaciones!=='object'){alert('Este archivo no es un registro de Control presupuestario de Delta.');return;}
+    const confs=Object.entries(d.confirmaciones).filter(([k,c])=>c&&_LBL_PRESU_TAG[c.tag]&&c.anio&&c.mes>=1&&c.mes<=12&&c.monto>=0);
+    const resumen={};let reemplaza=0;
+    confs.forEach(([k,c])=>{const r=`${_LBL_PRESU_TAG[c.tag]} ${c.anio}`;resumen[r]=resumen[r]||{n:0,m:0};resumen[r].n++;resumen[r].m+=c.monto;if(confirmacionesPresupuesto[k])reemplaza++;});
+    const techos=[];
+    Object.entries(d.presupuestoPrograma||{}).forEach(([tag,cfg])=>{if(!_LBL_PRESU_TAG[tag]||!cfg)return;Object.entries(cfg.techos||{}).forEach(([a,v])=>techos.push(`${_LBL_PRESU_TAG[tag]} ${a}: $${fmt(v)}`));});
+    const msg='Se agregarán al Control presupuestario:\n'+Object.entries(resumen).map(([r,x])=>`• ${r}: ${x.n} registro(s), $${fmt(x.m)} con IVA`).join('\n')
+      +(techos.length?'\n\nTechos por año:\n• '+techos.join('\n• '):'')
+      +(reemplaza?`\n\n${reemplaza} registro(s) ya existentes se actualizarán (no se duplican).`:'')
+      +'\n\nEl resto de Delta no se modifica. ¿Continuar?';
+    if(!confirm(msg))return;
+    confs.forEach(([k,c])=>{confirmacionesPresupuesto[k]=c;});
+    Object.entries(d.presupuestoPrograma||{}).forEach(([tag,cfg])=>{
+      if(!_LBL_PRESU_TAG[tag]||!cfg)return;
+      if(!presupuestoPrograma[tag])presupuestoPrograma[tag]={techoAnual:0,pctTanda1:60};
+      const p=presupuestoPrograma[tag];
+      if(cfg.techos){p.techos=Object.assign(p.techos||{},cfg.techos);const ah=new Date().getFullYear();if(cfg.techos[ah]!=null)p.techoAnual=cfg.techos[ah];else if(!p.techoAnual){const ks=Object.keys(cfg.techos).sort();p.techoAnual=cfg.techos[ks[ks.length-1]];}}
+      if(cfg.pctTanda1!=null)p.pctTanda1=cfg.pctTanda1;
+    });
+    pdbGuardar('confirmacionesPresupuesto');pdbGuardar('presupuestoPrograma');
+    renderTarjetasPresupuestoPrograma();renderConfigPresupuestoPrograma();renderTablaPresupuestoPrograma();
+  };
+  rd.readAsText(f);evt.target.value='';
 }
 function presupuestoEliminarConfirmacion(clave){
   if(!confirm('¿Quitar esta confirmación? Se devolverá el monto al presupuesto disponible.'))return;
