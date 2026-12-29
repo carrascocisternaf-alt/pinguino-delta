@@ -17599,7 +17599,16 @@ function renderTablaPresupuestoPrograma(){
   const mes=parseInt(document.getElementById('presu-prog-mes')?.value)||new Date().getMonth()+1;
   const anio=parseInt(document.getElementById('presu-prog-anio')?.value)||new Date().getFullYear();
   const filas=_articulosProgramaMesAnio(tag,mes,anio);
-  let h=`<div style="font-size:11.5px;color:var(--ink3);margin-bottom:.7rem">Artículos ${_LBL_PRESU_TAG[tag]} con programación vigente en ${MN[mes-1]} ${anio} (considera correcciones hechas en la ficha del artículo) — ${filas.length} artículo(s). Ingresa lo efectivamente recepcionado y su valor (bruto) para descontarlo del presupuesto.</div>`;
+  window._presuFilas=filas;
+  // Carga masiva (a pedido de Felipe, dic-2026): rellenar con lo
+  // programado y confirmar en bloque, para no escribir fila por fila.
+  const _btnPM='padding:6px 13px;border-radius:20px;cursor:pointer;font-family:DM Sans,sans-serif;font-size:11.5px;font-weight:700';
+  const barra=`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:.8rem">
+    ${filas.length?`<button onclick="presupuestoRellenarMes()" style="${_btnPM};border:1.5px solid var(--teal);background:#fff;color:var(--teal)" title="Completa las casillas vacías con la cantidad programada y el costo unitario guardado (bruto). No confirma nada.">⤵ Rellenar con lo programado</button>
+    <button onclick="presupuestoConfirmarMes()" style="${_btnPM};border:1.5px solid var(--teal);background:var(--tl);color:var(--teal)" title="Confirma de una vez todas las filas que tengan cantidad y valor.">✓ Confirmar todas las filas</button>`:''}
+    <button onclick="presupuestoPrecargarAnio()" style="${_btnPM};border:1.5px solid #0D6E4E;background:#0D6E4E;color:#fff" title="Registra como comprometido todo lo programado del año para este programa (cantidad programada × costo unitario). Después, cada mes se actualiza con lo realmente recepcionado.">📅 Precargar lo programado de todo ${anio}</button>
+  </div>`;
+  let h=barra+`<div style="font-size:11.5px;color:var(--ink3);margin-bottom:.7rem">Artículos ${_LBL_PRESU_TAG[tag]} con programación vigente en ${MN[mes-1]} ${anio} (considera correcciones hechas en la ficha del artículo) — ${filas.length} artículo(s). Ingresa lo efectivamente recepcionado y su valor (bruto) para descontarlo del presupuesto.</div>`;
   if(!filas.length){
     h+='<div class="ph" style="min-height:12vh"><h2>Sin artículos programados para este programa/mes/año</h2></div>';
   }else{
@@ -17665,6 +17674,71 @@ function presupuestoConfirmarFila(art,tag,anio,mes,idx){
   const montoConIVA=cant*valor*(1+IVA_RATE);
   const clave=_claveConfirmacionProgramada(tag,art,anio,mes);
   confirmacionesPresupuesto[clave]={tag,art,anio,mes,cantidad:cant,valorUnitario:valor,monto:montoConIVA,fecha:new Date().toISOString().slice(0,10),tipo:'programada'};
+  pdbGuardar('confirmacionesPresupuesto');
+  renderTarjetasPresupuestoPrograma();
+  renderTablaPresupuestoPrograma();
+}
+/* Carga masiva de Control presupuestario (a pedido de Felipe, dic-2026):
+   "para no escribir uno a uno los medicamentos programados". Usa el
+   costo unitario ya guardado (costoMap) llevado a BRUTO, porque el
+   monto descontado se calcula con IVA igual que en la confirmación
+   manual. Nunca pisa confirmaciones existentes ni casillas ya escritas. */
+function _presuPrecioBruto(art){
+  const v=costoMap[art];
+  return v>0?Math.round(ajustarValorIVA(v,art,'bruto')*100)/100:0;
+}
+function presupuestoRellenarMes(){
+  const filas=window._presuFilas||[];
+  let n=0,sinPrecio=[];
+  filas.forEach((f,i)=>{
+    const c=document.getElementById(`presu-cant-${i}`),v=document.getElementById(`presu-valor-${i}`);
+    if(!c||!v)return;
+    if(!c.value){c.value=f.cantidadProgramada;n++;}
+    if(!v.value){const p=_presuPrecioBruto(f.art);if(p>0)v.value=p;else sinPrecio.push(f.art);}
+  });
+  if(sinPrecio.length)alert(`Se rellenaron ${n} cantidad(es). Sin costo unitario guardado (escríbelo a mano o cárgalo en Gasto):\n• `+sinPrecio.join('\n• '));
+}
+function presupuestoConfirmarMes(){
+  const filas=window._presuFilas||[];
+  const tag=document.getElementById('presu-prog-tag')?.value||'pm';
+  const mes=parseInt(document.getElementById('presu-prog-mes')?.value)||new Date().getMonth()+1;
+  const anio=parseInt(document.getElementById('presu-prog-anio')?.value)||new Date().getFullYear();
+  let n=0,total=0;
+  filas.forEach((f,i)=>{
+    const cant=parseFloat(document.getElementById(`presu-cant-${i}`)?.value)||0;
+    const valor=parseFloat(document.getElementById(`presu-valor-${i}`)?.value)||0;
+    if(cant<=0||valor<=0)return;
+    const monto=cant*valor*(1+IVA_RATE);
+    confirmacionesPresupuesto[_claveConfirmacionProgramada(tag,f.art,anio,mes)]={tag,art:f.art,anio,mes,cantidad:cant,valorUnitario:valor,monto,fecha:new Date().toISOString().slice(0,10),tipo:'programada'};
+    n++;total+=monto;
+  });
+  if(!n){alert('No hay filas con cantidad y valor. Usa primero «Rellenar con lo programado».');return;}
+  pdbGuardar('confirmacionesPresupuesto');
+  renderTarjetasPresupuestoPrograma();
+  renderTablaPresupuestoPrograma();
+  alert(`✓ ${n} fila(s) confirmadas — $${fmt(total)} con IVA.`);
+}
+function presupuestoPrecargarAnio(){
+  const tag=document.getElementById('presu-prog-tag')?.value||'pm';
+  const anio=parseInt(document.getElementById('presu-prog-anio')?.value)||new Date().getFullYear();
+  const nuevas=[],sinPrecio=new Set();let yaHabia=0;
+  for(let mes=1;mes<=12;mes++){
+    _articulosProgramaMesAnio(tag,mes,anio).forEach(f=>{
+      const clave=_claveConfirmacionProgramada(tag,f.art,anio,mes);
+      if(confirmacionesPresupuesto[clave]){yaHabia++;return;}
+      const p=_presuPrecioBruto(f.art);
+      if(!(p>0)){sinPrecio.add(f.art);return;}
+      nuevas.push({clave,c:{tag,art:f.art,anio,mes,cantidad:f.cantidadProgramada,valorUnitario:p,monto:f.cantidadProgramada*p*(1+IVA_RATE),fecha:new Date().toISOString().slice(0,10),tipo:'programada'}});
+    });
+  }
+  if(!nuevas.length){alert(`No hay nada nuevo que precargar en ${_LBL_PRESU_TAG[tag]} ${anio}`+(yaHabia?` (${yaHabia} fila(s) ya confirmadas).`:'.')+(sinPrecio.size?`\nSin costo unitario: ${[...sinPrecio].join(', ')}`:''));return;}
+  const total=nuevas.reduce((s,x)=>s+x.c.monto,0);
+  const msg=`Se registrarán como comprometidas ${nuevas.length} fila(s) de ${_LBL_PRESU_TAG[tag]} ${anio} (cantidad programada × costo unitario guardado), por $${fmt(total)} con IVA.`
+    +(yaHabia?`\n${yaHabia} fila(s) ya confirmadas no se tocan.`:'')
+    +(sinPrecio.size?`\nSin costo unitario (quedan fuera): ${[...sinPrecio].join(', ')}`:'')
+    +`\n\nCada mes podrás «Actualizar» la fila con lo realmente recepcionado, o quitarla con ✕. ¿Continuar?`;
+  if(!confirm(msg))return;
+  nuevas.forEach(x=>{confirmacionesPresupuesto[x.clave]=x.c;});
   pdbGuardar('confirmacionesPresupuesto');
   renderTarjetasPresupuestoPrograma();
   renderTablaPresupuestoPrograma();
